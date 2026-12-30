@@ -169,3 +169,9 @@ IDA names/types applied to `/workspace/research/quest1_tz/xbl.img.i64`:
   `sub_1402BA40` gets a NULL ELF-header buffer. Next: emulate SDCC/UFS MMIO
   ready/status + flash read backing store (from the ABL image) so XBL's
   `boot_elf_loader.c` loads ABL and performs its native handoff.
+
+- Regression fix: SMC hook registration and PBL cookie writes are gated on
+  `pbl-handoff=on`; default `fastboot-harness=off/on` restore 455/187 distinct
+  ABL PCs. `pbl-handoff=on` still reaches `boot_elf_loader.c:1340`, where
+  `sub_14029D90` needs the CDT (config data table) populated from PBL flash
+  (`unk_140835C0` / `dword_140835B0`) before SDCC hotplug slot 1 can be found.

@@ -1,6 +1,6 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..45a2178
+index 0000000..ee8865f
 --- /dev/null
 +++ b/hw/arm/msm8998.c
 @@ -0,0 +1,827 @@
@@ -520,10 +520,10 @@ index 0000000..45a2178
 +
 +    }
 +
-+    /* HLE PBL shared data struct at 0x146BF000 (IMEM) consumed by
-+     * sbl1_main: +24 = flash dev info ptr, +32 = flash type,
-+     * +80 = boot info blob ptr. */
-+    {
++    if (s->pbl_handoff) {
++        /* HLE PBL shared data struct at 0x146BF000 (IMEM) consumed by
++         * sbl1_main: +24/+72 = flash dev info ptr, +32 = flash type,
++         * +80 = boot info blob ptr. */
 +        uint64_t flash_info = 0x146BF400ULL;
 +        uint64_t boot_info  = 0x146BF500ULL;
 +        uint32_t flash_type = 2;
@@ -750,7 +750,7 @@ index 0000000..45a2178
 +        s->entry = MSM8998_IMEM_BASE;
 +    }
 +
-+    arm_register_smc_hook(msm8998_smc_hook);
++    if (s->pbl_handoff) arm_register_smc_hook(msm8998_smc_hook);
 +    qemu_register_reset(msm8998_cpu_reset, s);
 +}
 +
