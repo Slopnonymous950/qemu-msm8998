@@ -149,3 +149,23 @@ IDA names/types applied to `/workspace/research/quest1_tz/xbl.img.i64`:
 `Sbl1DdrSetParams (0x14021510)`, `Sbl1FatalError (0x14026B60)`,
 `BootInitInterfaces (0x1402DE78)`, `BootGetTtbr0 (0x14016BD0)`,
 `BootGetCookiePtr (0x14020FA0)`, `BootDloadDumpCheck (0x1402D158)`.
+
+### Genuine PBL handoff progress (`pbl-handoff=on`)
+
+- HLE PBL now initialises `TTBR0_EL3 = 0x85E00000` with four 1 GiB block
+  descriptors (`0x401`, `0x40000401`, `0x80000401`, `0xC0000000401`), MAIR/TCR,
+  expands XBL's L2/L3 pool counters at `0x140701A0` to 64/256 pages at
+  `0x85E10000`/`0x85F00000`, and sets PBL cookie flash/boot pointers
+  `0x146BF018/48 = 0x146BF400`, `0x146BF020 = 2`, `0x146BF050 = 0x146BF500`,
+  `*(0x146BF400) = 4` (UFS/SDCC slot expected by `sub_140269B8`).
+- `msm8998_smc_hook()` now writes X1..X3 into `*X7` (`out_fields`) exactly as
+  `PblSmcCall` does, with `0x82000119` returning `*out = 1` (flash ready), and
+  does **not** advance `env->pc` (already past SMC on exception entry).
+- Genuine path advanced through these fatal checkpoints:
+  `sbl1_mc.c:1395` → `boot_pbl_v2.c:1030` → `boot_page_table.c:446` →
+  `boot_pbl_v2.c:165` → `boot_flash_dev_if.c:42` → `boot_elf_loader.c:1340`.
+- Current blocker: `sub_14029D90` polls SDCC controller MMIO for hotplug slot 1
+  (`v4=1, v3=1` for flash type 4); HLE MMIO returns 0 so it returns 0xFFFF and
+  `sub_1402BA40` gets a NULL ELF-header buffer. Next: emulate SDCC/UFS MMIO
+  ready/status + flash read backing store (from the ABL image) so XBL's
+  `boot_elf_loader.c` loads ABL and performs its native handoff.
