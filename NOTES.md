@@ -107,9 +107,12 @@ HLE PBL additionally supplies stub `EFI_BOOT_SERVICES` (`0x9FFF8B00`) and
 fail under the minimal EFI handoff.
 
 With these, `sub_9FA26F88` finds the GUID (no longer `EFI_NOT_FOUND`) and
-**348 distinct ABL PCs execute** (EDK2 DXE init, timer/PCD/config-table
-constructors) with zero ABL Data Aborts. ABL currently stalls in `sub_9FA36014`
-/`sub_9FA35F80` because its timer probe reads a value from the HLE Boot
-Services table that is later used as a function pointer. Reaching fastboot
-requires a faithful Boot Services / PCD implementation (not a uniform stub)
-plus the `USB30_PRIM` TCP gadget.
+**376 distinct ABL PCs execute** (EDK2 DXE init, timer/PCD/config-table
+constructors) with zero ABL Data Aborts. ABL's `LocateProtocol` timer probe (`sub_9FA35F80`) now returns
+`EFI_NOT_FOUND` cleanly, and `DxeHobLib` discovers the HOB list
+(`qword_9FA8F758 = 0x9FFF8200`) via the second ConfigurationTable entry
+(GUID `a97eb19b9ccf59b0f698cf4afa26d244`). ABL currently hits an
+`ASSERT(FALSE)` at `HobLib.c:130` because the minimal HOB handoff table is
+incomplete (missing Memory/CPU HOBs and full header fields). Reaching
+fastboot needs a faithful HOB list + PCD database and the `USB30_PRIM`
+TCP gadget.

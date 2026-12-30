@@ -195,17 +195,25 @@ static void msm8998_cpu_reset(void *opaque)
          * gST + 0x68 = NumberOfTableEntries = 1
          * gST + 0x70 = ConfigurationTable = 0x9FFF8100
          * entry: VendorGuid = 16 bytes from ABL's expected GUID, VendorTable = 0x9FFF8200 */
-        uint64_t nentries = 1;
+        uint64_t nentries = 2;
         uint64_t cfg = 0x9FFF8100ULL;
         uint64_t hob = 0x9FFF8200ULL;
         cpu_physical_memory_write(0x9FFF8068ULL, &nentries, 8);
         cpu_physical_memory_write(0x9FFF8070ULL, &cfg, 8);
-        static const uint8_t hob_guid[16] = {
+        /* Entry 0: GUID from ABL's first config-table lookup (0x9FA7CE4C) */
+        static const uint8_t guid0[16] = {
             0xbc,0x98,0x00,0x32,0xdb,0xdf,0x50,0x24,
             0x85,0x19,0x3f,0xd3,0x07,0xf1,0x85,0x4a
         };
-        cpu_physical_memory_write(0x9FFF8100ULL, hob_guid, 16);
+        cpu_physical_memory_write(0x9FFF8100ULL, guid0, 16);
         cpu_physical_memory_write(0x9FFF8110ULL, &hob, 8);
+        /* Entry 1: HOB List GUID from DxeHobLib lookup (0x9FA7CE6C) */
+        static const uint8_t guid1[16] = {
+            0xa9,0x7e,0xb1,0x9b,0x9c,0xcf,0x59,0xb0,
+            0xf6,0x98,0xcf,0x4a,0xfa,0x26,0xd2,0x44
+        };
+        cpu_physical_memory_write(0x9FFF8118ULL, guid1, 16);
+        cpu_physical_memory_write(0x9FFF8128ULL, &hob, 8);
         /* Minimal EFI_HOB_HANDOFF_INFO_TABLE at 0x9FFF8200:
          * Header { UINT16 HobType=0x0001 (EFI_HOB_TYPE_HANDOFF),
          *          UINT16 HobLength=0x38, UINT32 Reserved=0 },
@@ -215,6 +223,11 @@ static void msm8998_cpu_reset(void *opaque)
         hob_handoff[2] = 0x38; hob_handoff[3] = 0x00; /* HobLength = 56 */
         hob_handoff[8] = 0x01; hob_handoff[9] = 0x00; /* Version = 1 */
         cpu_physical_memory_write(0x9FFF8200ULL, hob_handoff, sizeof(hob_handoff));
+        /* EFI_HOB_END_OF_HOB_LIST terminator at 0x9FFF8238 (HobType=0x000F,
+         * HobLength=0x08) so HobLib iteration terminates cleanly. */
+        static const uint8_t hob_end[8] = { 0x0F, 0x00, 0x08, 0x00 };
+        cpu_physical_memory_write(0x9FFF8238ULL, hob_end, sizeof(hob_end));
+
         /* HLE EFI_BOOT_SERVICES at 0x9FFF8B00 and EFI_RUNTIME_SERVICES at
          * 0x9FFF8A00: fill function slots with stubs. */
         static const uint32_t bs_stub[] = { 0x52800000, 0xD65F03C0 };
@@ -234,7 +247,8 @@ static void msm8998_cpu_reset(void *opaque)
         };
         cpu_physical_memory_write(0x9FFF9000ULL, var_not_found, sizeof(var_not_found));
         uint64_t get_var = 0x9FFF9000ULL;
-        cpu_physical_memory_write(0x9FFF8B28ULL, &get_var, 8);
+        cpu_physical_memory_write(0x9FFF8B28ULL, &get_var, 8);  /* GetVariable */
+        cpu_physical_memory_write(0x9FFF8C40ULL, &get_var, 8);  /* LocateProtocol (gBS+0x140) */
         for (int off = 0x00; off < 0x100; off += 8)
             cpu_physical_memory_write(0x9FFF8A00ULL + off, &fn, 8);
 
