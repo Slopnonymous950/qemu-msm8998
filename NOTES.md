@@ -121,3 +121,31 @@ implementations (the uniform zeroed interface returned by HLE
 at `gBS+0x40` backed by DDR `0xA0000000`. HLE now provides a `LocateProtocol` stub returning a valid
 interface pointer, full `EFI_HOB_HANDOFF_INFO_TABLE` fields, an
 `EFI_HOB_GUID_TYPE` HOB, and `CpuDeadLoop` bypasses.
+
+## PBL SMC hook and XBL rename/typing (track C)
+
+`target/arm/helper.c` now calls `arm_register_smc_hook()` from
+`arm_cpu_do_interrupt_aarch64()` on `EXCP_SMC`; `hw/arm/msm8998.c` implements
+`msm8998_smc_hook()` (logs SMC id/args, advances PC by 4, returns X0=0).
+Machine property `-M msm8998,pbl-handoff=on` disables the fatal-reset ABL
+trampoline so XBL's genuine SBL1-to-ABL load path can be exercised.
+
+Only 4 SMCs observed before XBL's first fatal: `0x82000310`
+(`PblGetFeatureFlag` via `sub_1402D898`, X2=0x14082B98). Fixing the HLE PBL
+cookie pointer at `0x146BF018` (flash dev info), `0x146BF020` (flash type),
+`0x146BF050` (boot info) in `msm8998_cpu_reset` moved the genuine path past
+`sbl1_mc.c:1395` to `boot_pbl_v2.c:1030` (`BootClearPageTableRange` with
+TTBR0=0 from `BootMapMemoryTable` returning 1).
+
+IDA names/types applied to `/workspace/research/quest1_tz/xbl.img.i64`:
+`PblSmcCall (0x146AE000)`, `Sbl1InitMemoryMap (0x14020C08)`,
+`BootMapMemoryRange (0x140265F8)`, `BootLookupPageTableEntry (0x14026780)`,
+`BootClearPageTableRange (0x14026820)`, `BootMapPageTableEntry (0x14026318)`,
+`BootMapMemoryTable (0x14025FE8)`, `PblGetFeatureFlag (0x1402D898)`,
+`PblFlashInit (0x1402CB30)`, `PblGetFlashInfo (0x1402D250)`,
+`PblCheckXpuViolation (0x14027268)`, `Sbl1FatalReset (0x14022390)`,
+`PblAuthMetadata (0x1402DA80)`, `PblAuthSegmentHashCheck (0x1402DB30)`,
+`PblAuthHashSegment (0x1402DBA8)`, `PblAuthReadByte (0x1402DBDC)`,
+`Sbl1DdrSetParams (0x14021510)`, `Sbl1FatalError (0x14026B60)`,
+`BootInitInterfaces (0x1402DE78)`, `BootGetTtbr0 (0x14016BD0)`,
+`BootGetCookiePtr (0x14020FA0)`, `BootDloadDumpCheck (0x1402D158)`.

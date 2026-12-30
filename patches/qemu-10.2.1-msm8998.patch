@@ -41,7 +41,7 @@ index 48a406a..c16437c 100644
      /* Flag: reads produce resetvalue; writes ignored. */
      ARM_CP_CONST                 = 1 << 4,
 diff --git a/target/arm/helper.c b/target/arm/helper.c
-index 633d314..f247bec 100644
+index 633d314..bde443a 100644
 --- a/target/arm/helper.c
 +++ b/target/arm/helper.c
 @@ -39,6 +39,8 @@
@@ -62,6 +62,30 @@ index 633d314..f247bec 100644
        .fgt = FGT_ICIALLU,
        .accessfn = access_tocu },
      { .name = "IC_IVAU", .state = ARM_CP_STATE_AA64,
+@@ -9221,10 +9223,23 @@ static bool syndrome_is_sync_extabt(uint32_t syndrome)
+ }
+ 
+ /* Handle exception entry to a target EL which is using AArch64 */
++/* Optional machine-specific SMC handler (MSM8998 HLE PBL) */
++static bool (*arm_smc_hook)(CPUARMState *env);
++
++void arm_register_smc_hook(bool (*hook)(CPUARMState *env))
++{
++    arm_smc_hook = hook;
++}
++
+ static void arm_cpu_do_interrupt_aarch64(CPUState *cs)
+ {
+     ARMCPU *cpu = ARM_CPU(cs);
+     CPUARMState *env = &cpu->env;
++
++    if (cs->exception_index == EXCP_SMC && arm_smc_hook &&
++        arm_smc_hook(env)) {
++        return;
++    }
+     unsigned int new_el = env->exception.target_el;
+     vaddr addr = env->cp15.vbar_el[new_el];
+     uint64_t new_mode = aarch64_pstate_mode(new_el, true);
 diff --git a/target/arm/helper.h b/target/arm/helper.h
 index f340a49..669fde6 100644
 --- a/target/arm/helper.h
@@ -71,6 +95,18 @@ index f340a49..669fde6 100644
  
  #include "tcg/helper-mve.h"
 +
+diff --git a/target/arm/internals.h b/target/arm/internals.h
+index 7567794..a322c56 100644
+--- a/target/arm/internals.h
++++ b/target/arm/internals.h
+@@ -677,6 +677,7 @@ bool arm_is_psci_call(ARMCPU *cpu, int excp_type);
+ #endif
+ /* Actually handle a PSCI call */
+ void arm_handle_psci_call(ARMCPU *cpu);
++void arm_register_smc_hook(bool (*hook)(CPUARMState *env));
+ 
+ /**
+  * arm_clear_exclusive: clear the exclusive monitor
 diff --git a/target/arm/tcg/helper-a64.c b/target/arm/tcg/helper-a64.c
 index ba1d775..c4a9307 100644
 --- a/target/arm/tcg/helper-a64.c
