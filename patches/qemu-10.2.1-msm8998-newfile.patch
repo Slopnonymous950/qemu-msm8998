@@ -1,9 +1,9 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..f40bf6a
+index 0000000..9627a47
 --- /dev/null
 +++ b/hw/arm/msm8998.c
-@@ -0,0 +1,574 @@
+@@ -0,0 +1,580 @@
 +/*
 + * Qualcomm MSM8998 / APQ8098 (Meta Quest 1) machine with HLE PBL.
 + *
@@ -308,6 +308,12 @@ index 0000000..f40bf6a
 +        cpu_physical_memory_write(0x9FA8F728ULL, &syst, 8);
 +        cpu_physical_memory_write(0x9FA8F730ULL, &boot_s, 8);
 +        cpu_physical_memory_write(0x9FA8F738ULL, &rt_s, 8);
++        if (s->fastboot_harness) {
++            uint8_t dbg0 = 0;
++            uint32_t dbg1 = 0;
++            cpu_physical_memory_write(0x9FA57FD4ULL, &dbg0, 1);  /* PcdDebugPropertyMask */
++            cpu_physical_memory_write(0x9FA57FD8ULL, &dbg1, 4);  /* PcdDebugPrintErrorLevel */
++        }
 +        /* HLE CreateEvent / CreateEventEx: write valid event handle to *X4 */
 +        static const uint32_t ev_stub[] = {
 +            0xD2942009, 0xF2B3FFE9, 0xB9000089, 0xD360FD29,
