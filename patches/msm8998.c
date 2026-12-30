@@ -281,6 +281,17 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FFF9200ULL, loc_proto, sizeof(loc_proto));
         uint64_t loc_proto_fn = 0x9FFF9200ULL;
         cpu_physical_memory_write(0x9FFF8C40ULL, &loc_proto_fn, 8);  /* LocateProtocol (gBS+0x140) */
+        /* HLE AllocatePages (gBS+0x40): bump allocator from DDR 0xA0000000,
+         * writes allocated page address to *X3 and returns EFI_SUCCESS. */
+        static const uint32_t alloc_pages[] = {
+            0x90000008, 0x91400908, 0xF9400109, 0x913FFD2A,
+            0x9274CD49, 0xF9000049, 0xD374CC2A, 0x8B0A012A,
+            0xF900010A, 0x52800000, 0xD65F03C0,
+        };
+        cpu_physical_memory_write(0x9FFF9300ULL, alloc_pages, sizeof(alloc_pages));
+        uint64_t bump = 0xA0000000ULL, alloc_fn = 0x9FFF9300ULL;
+        cpu_physical_memory_write(0x9FFFB000ULL, &bump, 8);
+        cpu_physical_memory_write(0x9FFF8B40ULL, &alloc_fn, 8);  /* gBS+0x40 (ABL allocator) */
         for (int off = 0x00; off < 0x100; off += 8)
             cpu_physical_memory_write(0x9FFF8A00ULL + off, &fn, 8);
 

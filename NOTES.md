@@ -107,14 +107,17 @@ HLE PBL additionally supplies stub `EFI_BOOT_SERVICES` (`0x9FFF8B00`) and
 fail under the minimal EFI handoff.
 
 With these, `sub_9FA26F88` finds the GUID (no longer `EFI_NOT_FOUND`) and
-**458 distinct ABL PCs execute** (EDK2 DXE init, timer/PCD/config-table
+**469 distinct ABL PCs execute** (EDK2 DXE init, timer/PCD/config-table
 constructors) with zero ABL Data Aborts. ABL's `LocateProtocol` timer probe (`sub_9FA35F80`) now returns
 `EFI_NOT_FOUND` cleanly, and `DxeHobLib` discovers the HOB list
 (`qword_9FA8F758 = 0x9FFF8200`) via the second ConfigurationTable entry
 (GUID `a97eb19b9ccf59b0f698cf4afa26d244`). ABL currently hits an
 `ASSERT(FALSE)` at `HobLib.c:130` because the minimal HOB handoff table is
 incomplete (missing Memory/CPU HOBs and full header fields). Reaching
-fastboot needs a faithful HOB list + PCD database and the `USB30_PRIM`
-TCP gadget. HLE now provides a `LocateProtocol` stub returning a valid
+fastboot needs a faithful HOB list + PCD database, real protocol
+implementations (the uniform zeroed interface returned by HLE
+`LocateProtocol` causes `CompareMem(NULL, ...)` at `0x9FA053DC`), and the
+`USB30_PRIM` TCP gadget. HLE now includes a working page-bump allocator
+at `gBS+0x40` backed by DDR `0xA0000000`. HLE now provides a `LocateProtocol` stub returning a valid
 interface pointer, full `EFI_HOB_HANDOFF_INFO_TABLE` fields, an
 `EFI_HOB_GUID_TYPE` HOB, and `CpuDeadLoop` bypasses.
