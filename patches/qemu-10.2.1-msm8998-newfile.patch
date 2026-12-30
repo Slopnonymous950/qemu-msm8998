@@ -1,9 +1,9 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..30fb143
+index 0000000..69988db
 --- /dev/null
 +++ b/hw/arm/msm8998.c
-@@ -0,0 +1,1060 @@
+@@ -0,0 +1,1082 @@
 +/*
 + * Qualcomm MSM8998 / APQ8098 (Meta Quest 1) machine with HLE PBL.
 + *
@@ -471,7 +471,7 @@ index 0000000..30fb143
 +        stubs[0x48 / 8] = 0x9FFF9100ULL;  /* Start */
 +        cpu_physical_memory_write(0x9FA8F400ULL, stubs, sizeof(stubs));
 +        /* HLE EDK2 globals (normally set by UefiBootServicesTableLib ctor) */
-+        uint64_t image_h = 0x9FA000B8ULL, syst = 0x9FFF8000ULL;
++        uint64_t image_h = 0x9FA00000ULL, syst = 0x9FFF8000ULL;
 +        uint64_t boot_s = 0x9FFF8B00ULL, rt_s = 0x9FFF8A00ULL;
 +        cpu_physical_memory_write(0x9FA8F720ULL, &image_h, 8);
 +        cpu_physical_memory_write(0x9FA8F728ULL, &syst, 8);
@@ -480,8 +480,30 @@ index 0000000..30fb143
 +        if (s->fastboot_harness) {
 +            uint8_t dbg0 = 0;
 +            uint32_t dbg1 = 0;
-+            cpu_physical_memory_write(0x9FA57FD4ULL, &dbg0, 1);  /* PcdDebugPropertyMask */
-+            cpu_physical_memory_write(0x9FA57FD8ULL, &dbg1, 4);  /* PcdDebugPrintErrorLevel */
++            /* Runtime addresses = IDA - 0xB8 (ELF64 wrapper bias). */
++            cpu_physical_memory_write(0x9FA57FBCULL, &dbg0, 1);  /* PcdDebugPropertyMask */
++            cpu_physical_memory_write(0x9FA57FC0ULL, &dbg1, 4);  /* PcdDebugPrintErrorLevel */
++            /* Deterministic zero stack canary: ABL's StackGuardChkSetup gets
++             * 0x9FA96880 from HLE EFI protocol, leaving stack-saved canary=0. */
++            uint64_t canary = 0;
++            cpu_physical_memory_write(0x9FA7E310ULL, &canary, 8);
++            static const uint32_t sgc_ret[] = { 0x52800000, 0xD65F03C0 };
++            cpu_physical_memory_write(0x9FA08810ULL, sgc_ret, sizeof(sgc_ret));
++            /* CpuDeadLoop at runtime address (IDA 0x9FA089C8 - 0xB8):
++             * turn into a no-op return so HLE assertions do not halt boot. */
++            /* Branch past the deadloop to its epilogue at 0x9FA08918 */
++            uint32_t skip_deadloop = 0x14000002;  /* B .+8 */
++            cpu_physical_memory_write(0x9FA08910ULL, &skip_deadloop, 4);
++            /* HLE internal AllocatePool (sub_9FA04DAC at runtime 0x9FA04D5C):
++             * bump allocator stub at 0x9FFF9800 returning aligned ptr in X0. */
++            static const uint32_t pool_stub[] = {
++                0xD296000A, 0xF2B3FFEA, 0xF9400149, 0x913FFD2B,
++                0x9274CD69, 0xF9000149, 0x8B00012B, 0xF900014B,
++                0xAA0903E0, 0xD65F03C0,
++            };
++            cpu_physical_memory_write(0x9FFF9800ULL, pool_stub, sizeof(pool_stub));
++            uint32_t pool_jmp = 0x14000000 | (((0x9FFF9800ULL - 0x9FA04CA4ULL) >> 2) & 0x3FFFFFF);
++            cpu_physical_memory_write(0x9FA04CA4ULL, &pool_jmp, 4);
 +        }
 +        /* HLE CreateEvent / CreateEventEx: write valid event handle to *X4 */
 +        static const uint32_t ev_stub[] = {
@@ -710,8 +732,8 @@ index 0000000..30fb143
 +            /* True PE32 entry: 0x9FA010B8 (_ModuleEntryPoint), with
 +             * X0 = 0x9FA000B8 (FV/PE base), X1 = 0x9A000 (PE size),
 +             * and SP_EL3 = 0x9FFF0000 (EDK2 stack). */
-+            uint64_t x0 = s->fastboot_harness ? 0x9FA8F000ULL : 0x9FA000B8ULL;
-+            uint64_t target = s->fastboot_harness ? 0x9FA2E960ULL : 0x9FA010B8ULL;
++            uint64_t x0 = s->fastboot_harness ? 0x9FA8F000ULL : 0x9FA00000ULL;
++            uint64_t target = s->fastboot_harness ? 0x9FA2E8A8ULL : 0x9FA01000ULL;
 +            static const uint32_t trampoline[] = {
 +                0xD2800000 | (((0x9FFF7000ULL >> 0) & 0xFFFF) << 5) | 27, /* X27 = ABL stack top */
 +                0xF2A00000 | (((0x9FFF7000ULL >> 16) & 0xFFFF) << 5) | 27,
@@ -926,13 +948,13 @@ index 0000000..30fb143
 +                    uint32_t rsz = *(uint32_t *)(sh + 16);
 +                    uint32_t ra  = *(uint32_t *)(sh + 20);
 +                    if (rsz && vsz)
-+                        cpu_physical_memory_write(0x9FA000B8ULL + va, pe + ra, rsz);
++                        cpu_physical_memory_write(0x9FA00000ULL + va, pe + ra, rsz);
 +                    sh += 40;
 +                }
 +                /* Apply PE32+ base relocations: ImageBase is 0, so every
 +                 * DIR64 slot holds an RVA that must be biased by the load
 +                 * base 0x9FA000B8. */
-+                const uint64_t pe_base = 0x9FA000B8ULL;
++                const uint64_t pe_base = 0x9FA00000ULL;
 +                uint8_t *sh2 = pe + pe_off + 24 + opt_sz;
 +                for (int i = 0; i < nsec; i++) {
 +                    uint32_t vsz = *(uint32_t *)(sh2 + 8);
@@ -960,7 +982,7 @@ index 0000000..30fb143
 +                    }
 +                    sh2 += 40;
 +                }
-+                fprintf(stderr, "msm8998: HLE PBL loaded plaintext ABL PE (%ld B) @0x9FA000B8\n", sz);
++                fprintf(stderr, "msm8998: HLE PBL loaded plaintext ABL PE (%ld B) @0x9FA00000\n", sz);
 +            }
 +            g_free(pe); fclose(fp);
 +        }

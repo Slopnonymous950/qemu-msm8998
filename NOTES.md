@@ -256,3 +256,21 @@ dump is needed to populate the exact config node structure.
 - Remaining blocker to `Qcom_QueueUsbReceive`: `Qcom_DeviceInfoInit`
   (`sub_9FA1C148`/`sub_9FA1C268`) Data Abort reading board-info flags from
   PBL's runtime-synthesized platform data (no partition contains the CDT).
+
+### Critical PE load-base / IDA bias discovery
+
+- IDA's ABL DB (`abl_16476800119700000_elf64.bin.i64`) was built from the ELF64
+  wrapper which places `MZ` 0xB8 bytes into the loaded segment, so **IDA address
+  = runtime address + 0xB8**. The decrypted PE itself is linked for
+  **`0x9FA00000`**, not `0x9FA000B8`.
+- Loading at `0x9FA000B8` shifted all PC-relative `ADRP+ADD` targets by 0xB8:
+  e.g. `Qcom_DeviceInfoInit`'s jump table at runtime `0x9FA60500` (PE offset
+  0x60500) was read as ASCII from `0x9FA60448`, causing the Data Abort storm.
+- Corrected: PE sections load at `0x9FA00000`, DIR64 relocations biased by
+  `0x9FA00000`, entry points `0x9FA01000` (default) / `0x9FA2E8A8` (harness),
+  and all IDA-derived HLE patch addresses shifted by `-0xB8`.
+- With the corrected base, ABL runs **cleanly with only 4 exceptions** (no
+  Data Aborts, no UNDEF storms): 328 distinct ABL PCs default, 331 harness.
+  Remaining harness loop is between ABL's internal pool allocator
+  (`sub_9FA04D5C`) and `DebugPrint` canary checks; `Qcom_QueueUsbReceive` /
+  `getvar:unlocked` still to be reached.
