@@ -295,6 +295,22 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FA8F788ULL, &txbuf, 8);
         uint64_t proto = 0x9FA8F400ULL;
         cpu_physical_memory_write(0x9FA8F778ULL, &proto, 8);
+        /* HLE EDK2 globals (normally set by UefiBootServicesTableLib ctor) */
+        uint64_t image_h = 0x9FA000B8ULL, syst = 0x9FFF8000ULL;
+        uint64_t boot_s = 0x9FFF8B00ULL, rt_s = 0x9FFF8A00ULL;
+        cpu_physical_memory_write(0x9FA8F720ULL, &image_h, 8);
+        cpu_physical_memory_write(0x9FA8F728ULL, &syst, 8);
+        cpu_physical_memory_write(0x9FA8F730ULL, &boot_s, 8);
+        cpu_physical_memory_write(0x9FA8F738ULL, &rt_s, 8);
+        /* HLE CreateEvent / CreateEventEx: write valid event handle to *X4 */
+        static const uint32_t ev_stub[] = {
+            0xD2942009, 0xF2B3FFE9, 0xB9000089, 0xD360FD29,
+            0xB9000489, 0x52800000, 0xD65F03C0,
+        };
+        cpu_physical_memory_write(0x9FFF9400ULL, ev_stub, sizeof(ev_stub));
+        uint64_t ev_fn = 0x9FFF9400ULL;
+        cpu_physical_memory_write(0x9FFF8B50ULL, &ev_fn, 8);  /* gBS+0x50 CreateEvent */
+        cpu_physical_memory_write(0x9FFF8C00ULL, &ev_fn, 8);  /* gBS+0x100 CreateEventEx */
         uint64_t bump = 0xA0000000ULL, alloc_fn = 0x9FFF9300ULL;
         cpu_physical_memory_write(0x9FFFB000ULL, &bump, 8);
         cpu_physical_memory_write(0x9FFF8B40ULL, &alloc_fn, 8);  /* gBS+0x40 (ABL allocator) */
@@ -313,6 +329,8 @@ static void msm8998_cpu_reset(void *opaque)
          * debug assertions in the minimal DXE environment don't halt boot. */
         static const uint32_t deadloop_ret[] = { 0x52800000, 0xD65F03C0 };
         cpu_physical_memory_write(0x9FA08994ULL, deadloop_ret, sizeof(deadloop_ret));
+        static const uint32_t nop2[2] = { 0xD503201F, 0xD503201F };
+        cpu_physical_memory_write(0x9FA31094ULL, nop2, sizeof(nop2));
         cpu_physical_memory_write(0x9FA2040CULL, deadloop_ret, sizeof(deadloop_ret));
 
 
