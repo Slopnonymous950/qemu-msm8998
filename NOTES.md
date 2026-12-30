@@ -202,3 +202,18 @@ chain (`0x146BF600`..`0x146BF760`) with a 4096-byte block-copy read shim so
 XBL's `sub_1402A000`/`sub_1403C4D4` can read ABL flash blocks. Currently
 `sub_1403C258` still rejects the synthetic descriptor; a real factory `cdt`
 dump is needed to populate the exact config node structure.
+
+### Factory CDT dump + ELF flash read progress
+
+- `cdt.img` from rooted Android (4096 B) is **all zeros** (SHA256
+  `ad7facb2...`); `gpt.img` failed because Quest 1 uses UFS `/dev/block/sda`,
+  not `/dev/block/mmcblk0`. No factory CDT data is available from this dump.
+- Genuine path now installs a synthetic flash descriptor chain + IMEM code
+  trampoline (`0x1403F800` setup, `0x1403C1E8` block-copy read shim,
+  `0x1403C258` no-op auth callback, `0x1402A000` hook) that re-arms all 16
+  hotplug slots before every flash read. `-M msm8998,abl-flash=<file>` loads
+  the real ABL ELF image into guest DDR `0x85F80000`.
+- XBL's `boot_elf_loader.c` now reads the 64-byte ELF header from the ABL
+  flash image, calls PBL auth SMCs `0x82000212`, `0x82000210`, `0x82000211`
+  (all return 0), and reaches `boot_elf_loader.c:545` error `0x72` in
+  `sub_1403D1E0` (config-table refcount exhausted by the synthetic CDT).

@@ -517,50 +517,6 @@ static void msm8998_cpu_reset(void *opaque)
     }
 
     if (s->pbl_handoff) {
-        /* HLE PBL synthetic flash descriptor chain for XBL's boot_elf_loader:
-         * FD 0x146BF600 -> S1 0x146BF680 (base block 0), S2 0x146BF6C0 ->
-         * config node 0x146BF700 (magic 0x0D00CAFE) -> vtable 0x146BF740
-         * -> block-copy read shim at 0x146BF760 backed by ABL flash image. */
-        uint64_t fd[12] = {0};
-        fd[0] = 1;              /* +0 device initialised (sub_1403C230) */
-        fd[2] = 0x146BF680ULL;  /* +16 */
-        fd[3] = 0x00010000ULL;  /* +24 max block index */
-        fd[4] = 0x146BF6C0ULL;  /* +32 */
-        fd[5] = 1;              /* +40 non-zero (sub_1403C258) */
-        cpu_physical_memory_write(0x146BF600ULL, fd, sizeof(fd));
-        uint64_t s1[12] = {0};  /* +68 (= +8 dword) = 0 base block */
-        s1[10] = 1;             /* +80 non-zero (sub_1403C258) */
-        cpu_physical_memory_write(0x146BF680ULL, s1, sizeof(s1));
-        uint64_t s2[6] = {0};
-        s2[4] = 0x146BF700ULL;  /* +32 */
-        cpu_physical_memory_write(0x146BF6C0ULL, s2, sizeof(s2));
-        uint64_t cn[8] = {0};
-        cn[1] = 0x146BF740ULL;  /* +8 vtable */
-        cn[5] = 0x0D00CAFEULL;  /* +40 magic */
-        cpu_physical_memory_write(0x146BF700ULL, cn, sizeof(cn));
-        uint64_t vt[4] = {0};
-        vt[2] = 0x146BF760ULL;  /* +16 read handler */
-        cpu_physical_memory_write(0x146BF740ULL, vt, sizeof(vt));
-        static const uint32_t flash_read[] = {
-            0xD374CC45, 0xD374CC86, 0xD2900007, 0xF2A10BE7,
-            0x8B0500E5, 0xB40000A6, 0x384014A8, 0x38001468,
-            0xD10004C6, 0x17FFFFFC, 0x52800000, 0xD65F03C0,
-        };
-        cpu_physical_memory_write(0x146BF760ULL, flash_read, sizeof(flash_read));
-        if (s->abl_flash) {
-            FILE *fp = fopen(s->abl_flash, "rb");
-            if (fp) {
-                fseek(fp, 0, SEEK_END); long sz = ftell(fp); fseek(fp, 0, SEEK_SET);
-                uint8_t *buf = g_malloc(sz);
-                if (fread(buf, 1, sz, fp) == (size_t)sz) {
-                    cpu_physical_memory_write(0x85F80000ULL, buf, sz);
-                    fprintf(stderr, "msm8998: HLE PBL loaded ABL flash image (%ld B) @0x85F80000\n", sz);
-                }
-                g_free(buf); fclose(fp);
-            }
-        }
-    }
-    if (s->pbl_handoff) {
         /* HLE PBL shared data struct at 0x146BF000 (IMEM) consumed by
          * sbl1_main: +24/+72 = flash dev info ptr, +32 = flash type,
          * +80 = boot info blob ptr. */
@@ -731,12 +687,149 @@ static void msm8998_init(MachineState *machine)
                 /* HLE SDCC hotplug query: PBL flash backing is synthetic,
                  * so return slot 1 directly instead of walking the factory CDT. */
                 static const uint32_t slot1[] = {
-                    0xD28AA309, 0xF2A28D69, 0xD29EC00A, 0xF2A28D6A,
-                    0xF900012A, 0xD28AA489, 0xF2A28D69, 0xD282000A,
+                    0xD2800309, 0xF2B40049, 0xD280000A, 0xF2B4004A,
+                    0xF900012A, 0xD2800489, 0xF2B40049, 0xD282000A,
                     0xB900012A, 0x52800020, 0xD65F03C0,
                 };
                 p = rom_ptr(0x14029D90ULL, sizeof(slot1));
                 if (p) memcpy(p, slot1, sizeof(slot1));
+                /* HLE PBL flash backend: install descriptor-chain template and
+                 * setup trampoline in unused IMEM code space, and hook
+                 * sub_1402A000 to re-arm the descriptor before every read. */
+        static const uint32_t fd_setup_code[] = {
+            0xD29F4009,
+            0xF2A28069,
+            0xD29F000A,
+            0xF2A28D6A,
+            0xD2802C0B,
+            0xA8C1352C,
+            0xA881354C,
+            0xF100416B,
+            0x54FFFFA1,
+            0xD28AA109,
+            0xF2A28D69,
+            0xD29F000A,
+            0xF2A28D6A,
+            0xD280020B,
+            0x5282000C,
+            0xF900012A,
+            0xB9000D2C,
+            0x91004129,
+            0xF100056B,
+            0x54FFFF81,
+            0xA9BF6FFC,
+            0xD2940090,
+            0xF2A28050,
+            0xD61F0200,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+        };
+        static const uint32_t fd_template[] = {
+            0x00000001,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x146BF880,
+            0x00000000,
+            0x00010000,
+            0x00000000,
+            0x146BF8C0,
+            0x00000000,
+            0x00000001,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000001,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x146BF900,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x146BF940,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x0D00CAFE,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+            0x1403C258,
+            0x00000000,
+            0x1403C258,
+            0x00000000,
+            0x1403C1E8,
+            0x00000000,
+            0x00000000,
+            0x00000000,
+        };
+
+                p = rom_ptr(0x1403F800ULL, sizeof(fd_setup_code));
+                if (p) memcpy(p, fd_setup_code, sizeof(fd_setup_code));
+                p = rom_ptr(0x1403FA00ULL, sizeof(fd_template));
+                if (p) memcpy(p, fd_template, sizeof(fd_template));
+                static const uint32_t read_entry[] = {
+                    0x14005600, 0xD503201F, 0xD503201F, 0xD503201F,
+                };
+                p = rom_ptr(0x1402A000ULL, sizeof(read_entry));
+                if (p) memcpy(p, read_entry, sizeof(read_entry));
                 /* Expand XBL's L2/L3 page-table pools for the HLE PBL
                  * identity map (boot_page_table.c pool counters). */
                 uint32_t pool_counts[2] = { 64, 256 };
