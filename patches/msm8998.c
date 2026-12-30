@@ -189,6 +189,12 @@ static void msm8998_cpu_reset(void *opaque)
          * ABL's UefiBootServicesTableLibConstructor reads these and
          * UefiBootServicesTableLib.c:7 asserts gBS != NULL. */
         uint64_t rt = 0x9FFF8A00ULL, bs = 0x9FFF8B00ULL;
+        uint32_t rt_rev = 0x00020000;  /* bit17 set -> gRT branch in sub_9FA35F80 */
+        cpu_physical_memory_write(0x9FFF8A08ULL, &rt_rev, 4);
+        /* ABL's DXE stack/heap cursor qword_9FA7FD88 (normally set up by
+         * EDK2 DXE Core from HOB list): initialise to top of ABL .bss. */
+        uint64_t stack_cur = 0x9FA7F000ULL;
+        cpu_physical_memory_write(0x9FA7FD88ULL, &stack_cur, 8);
         cpu_physical_memory_write(0x9FFF8058ULL, &rt, 8);
         cpu_physical_memory_write(0x9FFF8060ULL, &bs, 8);
         /* HLE EFI ConfigurationTable + HOB list:
@@ -223,6 +229,14 @@ static void msm8998_cpu_reset(void *opaque)
         hob_handoff[2] = 0x38; hob_handoff[3] = 0x00; /* HobLength = 56 */
         hob_handoff[8] = 0x01; hob_handoff[9] = 0x00; /* Version = 1 */
         cpu_physical_memory_write(0x9FFF8200ULL, hob_handoff, sizeof(hob_handoff));
+        uint64_t mem_top = 0x9FA7F000ULL, mem_bot = 0x9FA00000ULL;
+        uint64_t free_top = 0x9FA7F000ULL, free_bot = 0x9FA7E000ULL;
+        uint64_t end_hob = 0x9FFF8258ULL;
+        cpu_physical_memory_write(0x9FFF8210ULL, &mem_top, 8);   /* EfiMemoryTop */
+        cpu_physical_memory_write(0x9FFF8218ULL, &mem_bot, 8);   /* EfiMemoryBottom */
+        cpu_physical_memory_write(0x9FFF8220ULL, &free_top, 8);  /* EfiFreeMemoryTop */
+        cpu_physical_memory_write(0x9FFF8228ULL, &free_bot, 8);  /* EfiFreeMemoryBottom */
+        cpu_physical_memory_write(0x9FFF8230ULL, &end_hob, 8);   /* EfiEndOfHobList */
         /* EFI_HOB_END_OF_HOB_LIST terminator at 0x9FFF8238 (HobType=0x000F,
          * HobLength=0x08) so HobLib iteration terminates cleanly. */
         /* EFI_HOB_GUID_TYPE at 0x9FFF8238: GUID be3868dc... (ABL's DXE
@@ -257,7 +271,16 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FFF9000ULL, var_not_found, sizeof(var_not_found));
         uint64_t get_var = 0x9FFF9000ULL;
         cpu_physical_memory_write(0x9FFF8B28ULL, &get_var, 8);  /* GetVariable */
-        cpu_physical_memory_write(0x9FFF8C40ULL, &get_var, 8);  /* LocateProtocol (gBS+0x140) */
+        static const uint32_t loc_proto[] = {
+            0xD2800009,  /* MOVZ X9,#0xA000 */
+            0xF2B3FFE9,  /* MOVK X9,#0x9FFF,LSL#16 */
+            0xF9000049,  /* STR X9,[X2] */
+            0x52800000,  /* MOV W0,#0 (EFI_SUCCESS) */
+            0xD65F03C0,  /* RET */
+        };
+        cpu_physical_memory_write(0x9FFF9200ULL, loc_proto, sizeof(loc_proto));
+        uint64_t loc_proto_fn = 0x9FFF9200ULL;
+        cpu_physical_memory_write(0x9FFF8C40ULL, &loc_proto_fn, 8);  /* LocateProtocol (gBS+0x140) */
         for (int off = 0x00; off < 0x100; off += 8)
             cpu_physical_memory_write(0x9FFF8A00ULL + off, &fn, 8);
 
@@ -273,6 +296,8 @@ static void msm8998_cpu_reset(void *opaque)
          * debug assertions in the minimal DXE environment don't halt boot. */
         static const uint32_t deadloop_ret[] = { 0x52800000, 0xD65F03C0 };
         cpu_physical_memory_write(0x9FA08994ULL, deadloop_ret, sizeof(deadloop_ret));
+        cpu_physical_memory_write(0x9FA2040CULL, deadloop_ret, sizeof(deadloop_ret));
+
         /* PCD PcdDebugPropertyMask (byte_9FA57FD4): 0 disables fatal debug
          * assertions in this HLE environment. */
 
