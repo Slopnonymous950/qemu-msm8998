@@ -410,6 +410,13 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FFF9000ULL, var_not_found, sizeof(var_not_found));
         uint64_t get_var = 0x9FFF9000ULL;
         cpu_physical_memory_write(0x9FFF8B28ULL, &get_var, 8);  /* GetVariable */
+        /* gRT variable services (GetNextVariableName/GetVariable/SetVariable):
+         * no variables exist in HLE, so always return EFI_NOT_FOUND with
+         * *DataSize untouched instead of EFI_SUCCESS with garbage output. */
+        cpu_physical_memory_write(0x9FFF8A40ULL, &get_var, 8);
+        cpu_physical_memory_write(0x9FFF8A48ULL, &get_var, 8);
+        cpu_physical_memory_write(0x9FFF8A50ULL, &get_var, 8);
+        cpu_physical_memory_write(0x9FFF8B38ULL, &get_var, 8);  /* gBS+0x138 */
         static const uint32_t loc_proto[] = {
             0xD2800009,  /* MOVZ X9,#0xA000 */
             0xF2B3FFE9,  /* MOVK X9,#0x9FFF,LSL#16 */

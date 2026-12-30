@@ -290,3 +290,12 @@ dump is needed to populate the exact config node structure.
   values (e.g. `0xdefd2c1e2e0ef000`) to AllocatePoolCopy. Populating ABL's
   BlockIo/GPT partition DB from the dumped UFS GPTs (`gpt0..5.img`) is the
   next step toward `Qcom_QueueUsbReceive`.
+
+### EFI variable services HLE
+
+- `gRT+0x40` (GetNextVariableName), `gRT+0x48` (GetVariable),
+  `gRT+0x50` (SetVariable) and `gBS+0x138` now return `EFI_NOT_FOUND` instead
+  of `EFI_SUCCESS` with uninitialised `*DataSize`/`*Data`.
+- Random-size AllocatePoolCopy calls in `Qcom_FastbootInitialize` persist;
+  they originate from ABL's DXE variable/partition publishing state that
+  XBL normally populates before the handoff.
