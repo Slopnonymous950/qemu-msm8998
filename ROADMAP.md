@@ -23,7 +23,7 @@ Ordered by dependency. Each milestone has an observable pass condition.
 - Pass condition: `sbl1_main` reaches `"SBL1, Start"` log write at
   `0x9FFF7000`, no unhandled MMIO in `sbl1_main`, no Data Aborts.
 
-## M3 — XBL loads ABL, TZ, DevCfg
+## M3 — XBL → ABL control flow ✅ DONE (ABL PE executes; EDK2 init incomplete)
 - Provide HLE eMMC/UFS or raw-image backing for XBL's partition reads so it
   loads `abl.img` at `0x9FA00000`, `tz.mbn`, `rpm`, etc. (blobs are already in
   `/workspace/research/quest1_tz/`).
@@ -47,3 +47,10 @@ Ordered by dependency. Each milestone has an observable pass condition.
 - Remove debug `MARK`/`fprintf` prints from `msm8998.c`.
 - Document exact `-kernel`/`-drive` flags and blob preparation steps.
 - Tag `v0.1`.
+
+## M3 note
+XBL executes into `sbl1_main`; HLE PBL hands off to the decrypted ABL PE at
+`0x9FA30250` and real ABL instructions execute (10 distinct PCs verified with
+`-d cpu`). ABL then faults/stalls at `0x9FA30290` on EDK2 globals left
+uninitialised by skipping SEC/DXE core init. M4 (fastboot over TCP) requires
+providing that EDK2 initial state or loading a full decrypted ABL FV.

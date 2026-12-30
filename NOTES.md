@@ -183,3 +183,31 @@ Do not send more bulk-OUT until power-cycled. One large probe per fastboot boot.
 - No ABL load observed yet. There is a stalled background `-d exec,cpu` run;
   `grep -n "1402c4e4" /tmp/opencode/exec.log` shows one TB at `0x1402c4e4`
   followed by `0x1402e528` with `X1=-1, X2=0xb8`.
+
+## MILESTONE REACHED (2026-12-30): XBL -> ABL control flow confirmed
+- Root cause of earlier failed code patches found: `load_elf()` registers ROM
+  blobs applied by `rom_reset` at VM start, which overwrote all
+  `cpu_physical_memory_write` / `address_space_write` patches.  Fix: patch the
+  ROM blob contents **in place** via `rom_ptr()` after `load_elf()`.  Monitor
+  verified patched instructions at `0x14026938`, `0x1402c4e4`, `0x14020490`.
+- DDI magic is in **low 32 bits** (`W8 == 0xC1F8DB40` at `0x146bf000`), so
+  cookie word0 = `0x00000001C1F8DB40` (byte order previously reversed).
+- RPM/SPMI ready bit is **bit0=1** (`0x0c16f0b4` polled with `TBZ W0,#0`).
+- HLE PBL now loads the **decrypted LinuxLoader PE32**
+  (`q1_16476800119700000_linuxloader.pe`, 630,784 B) at its linked VA
+  `0x9FA000B8` (PE sections copied from host file; the `_elf64.bin` / `_fv.bin`
+  ABL images are encrypted blobs starting `04 00 00 19 c4 ...`, not executable).
+- HLE PBL handoff: XBL's fatal-reset path `0x14026cb8` is patched with
+  `B 0x14020498` (note: AArch64 `B` target = address of branch + imm26<<2,
+  NOT PC+4); `0x14020498` holds a 5-instruction trampoline setting
+  `X27=0x9FFF0000` and branching to `X16=0x9FA30250`
+  (`Qcom_FastbootInitialize`, the ABL fastboot entry).
+- **Verified with `-d int,cpu`**:
+  XBL entry `0x14020290` -> `0x14016000` -> `sbl1_main` -> `0x14026cb8` ->
+  handoff -> **ABL PE executes at 10 distinct PCs**:
+  `0x9FA30250`, `0x9FA013EC`, `0x9FA01C2C`, `0x9FA013F8`, `0x9FA01400`,
+  `0x9FA01410`, `0x9FA30270`, `0x9FA30274`, `0x9FA35C24`, `0x9FA30290`.
+- Remaining gap: ABL stalls at `0x9FA30290` (`STR X28,[X21,#-8]!` with
+  `X21=0`) because jumping directly into `Qcom_FastbootInitialize` skips EDK2
+  SEC/DXE core init (uninitialized globals).  Full fastboot requires either
+  emulating EDK2 DXE init or supplying the decrypted ABL FV + its handoff.

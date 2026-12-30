@@ -1,9 +1,9 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..a9bbc75
+index 0000000..8d982bd
 --- /dev/null
 +++ b/hw/arm/msm8998.c
-@@ -0,0 +1,343 @@
+@@ -0,0 +1,362 @@
 +/*
 + * Qualcomm MSM8998 / APQ8098 (Meta Quest 1) machine with HLE PBL.
 + *
@@ -35,6 +35,7 @@ index 0000000..a9bbc75
 +#include "system/memory.h"
 +#include "cpu.h"
 +#include "exec/watchpoint.h"
++#include "exec/translation-block.h"
 +#include "system/reset.h"
 +#include "system/system.h"
 +#include "net/net.h"
@@ -144,6 +145,24 @@ index 0000000..a9bbc75
 +    .valid = { .min_access_size = 1, .max_access_size = 8 },
 +};
 +
++/* RPM/SPMI status reads: bit0=0 means "not busy" so XBL's poll loops exit. */
++static uint64_t msm8998_rpm_mmio_read(void *opaque, hwaddr addr, unsigned size)
++{
++    /* bit0=1 = RPM/SPMI ready; XBL polls with TBZ W0,#0 */
++    return 1;
++}
++static void msm8998_rpm_mmio_write(void *opaque, hwaddr addr, uint64_t value,
++                                   unsigned size)
++{
++}
++static const MemoryRegionOps msm8998_rpm_mmio_ops = {
++    .read = msm8998_rpm_mmio_read,
++    .write = msm8998_rpm_mmio_write,
++    .endianness = DEVICE_LITTLE_ENDIAN,
++    .impl = { .min_access_size = 1, .max_access_size = 8 },
++    .valid = { .min_access_size = 1, .max_access_size = 8 },
++};
++
 +/* -------------------------------------------------------------------------
 + * HLE PBL: set initial CPU state as PBL would before jumping to XBL.
 + * ------------------------------------------------------------------------- */
@@ -163,25 +182,6 @@ index 0000000..a9bbc75
 +    env->cp15.sctlr_el[3] = 0;
 +    env->cp15.scr_el3 = 0;
 +    env->cp15.vbar_el[3] = 0x14020290ULL;
-+    /* HLE PBL code patches applied at reset (ensure they are in guest RAM):
-+     * 1) sub_1402C4B8: MOV W1,#-1 -> MOV W1,#0x9FFF7000 (valid DDR ptr),
-+     *    NOP the STR W19,[x9] that clobbers the DDI magic at +0.
-+     * 2) EL3 sync vector @0x14020490: MOV X0,#1; ERET (SMC success). */
-+    {
-+        static const uint32_t p1[] = { 0x5293FFE1, 0x72AE0001 };
-+        static const uint32_t nop = 0xD503201F;
-+        static const uint32_t smc_ok[] = { 0xD2800020, 0xD69F03E0 };
-+        cpu_physical_memory_write(0x1402c4e4ULL, p1, sizeof(p1));
-+        cpu_physical_memory_write(0x1402c4f8ULL, &nop, sizeof(nop));
-+        cpu_physical_memory_write(0x14020490ULL, smc_ok, sizeof(smc_ok));
-+        /* PBL shared IMEM cookie page: valid DDR pointers everywhere */
-+        uint64_t fill = 0x000000009FFF7000ULL;
-+        for (int i = 0; i < 0x1000 / 8; i++)
-+            cpu_physical_memory_write(0x146bf000ULL + i * 8, &fill, 8);
-+        uint64_t c0 = 0xc1f8db4000000001ULL, c1 = 0x000620E100000001ULL;
-+        cpu_physical_memory_write(0x146bf000ULL, &c0, 8);
-+        cpu_physical_memory_write(0x146bf008ULL, &c1, 8);
-+    }
 +    cpu_set_pc(cs, s->entry);
 +}
 +
@@ -189,29 +189,21 @@ index 0000000..a9bbc75
 +{
 +    MSM8998State *s = MSM8998_MACHINE(machine);
 +    Error *err = NULL;
-+    fprintf(stderr, "MARK msm8998_init start\n");
 +
-+    fprintf(stderr, "MARK before cpu_create\n");
 +    s->cpu = ARM_CPU(cpu_create(machine->cpu_type));
-+    fprintf(stderr, "MARK after cpu_create\n");
 +    object_property_set_bool(OBJECT(s->cpu), "start-powered-off", false, &err);
 +    if (err) error_report_err(err);
-+    fprintf(stderr, "MARK before cpu_reset\n");
 +    cpu_reset(CPU(s->cpu));
-+    fprintf(stderr, "MARK after cpu_reset\n");
 +
-+    fprintf(stderr, "MARK before DDR\n");
 +    /* DDR */
 +    memory_region_init_ram(&s->ddr, NULL, "msm8998.ddr",
 +                               MSM8998_DDR_SIZE, &error_fatal);
 +    memory_region_add_subregion(get_system_memory(), MSM8998_DDR_BASE, &s->ddr);
 +
-+    fprintf(stderr, "MARK before IMEM\n");
 +    /* IMEM / OCIMEM (XBL loads its early code here) */
 +    memory_region_init_ram(&s->imem, NULL, "msm8998.imem", MSM8998_IMEM_SIZE, &error_fatal);
 +    memory_region_add_subregion(get_system_memory(), MSM8998_IMEM_BASE, &s->imem);
 +
-+    fprintf(stderr, "MARK before MMIO\n");
 +    /* HLE MMIO window */
 +    /* Low MMIO (0x00000000-0x0FFFFFFF): GCC/QFPROM/SEC/UFS/CRYPTO/USB etc. */
 +    memory_region_init_io(&s->iomem, OBJECT(s), &msm8998_mmio_ops, s,
@@ -221,13 +213,17 @@ index 0000000..a9bbc75
 +    memory_region_init_io(&s->iomem2, OBJECT(s), &msm8998_mmio_ops, s,
 +                          "msm8998.hle-mmio2", 0x130000ULL);
 +    memory_region_add_subregion(get_system_memory(), 0x17800000ULL, &s->iomem2);
++    /* RPM/PMIC SPMI window 0x0c000000-0x0cffffff (XBL polls 0xc16f0b4) */
++    MemoryRegion *iomem4 = g_new0(MemoryRegion, 1);
++    memory_region_init_io(iomem4, OBJECT(s), &msm8998_rpm_mmio_ops, s,
++                          "msm8998.hle-mmio4", 0x1000000ULL);
++    memory_region_add_subregion(get_system_memory(), 0x0c000000ULL, iomem4);
 +    /* APCS / WDT / leftover 0x17000000-0x177fffff */
 +    memory_region_init_io(&s->iomem3, OBJECT(s), &msm8998_mmio_ops, s,
 +                          "msm8998.hle-mmio3", 0x800000ULL);
 +    memory_region_add_subregion(get_system_memory(), 0x17000000ULL, &s->iomem3);
 +
 +    /* GICv2 (GIC-500 compatible at APCS_GICD_BASE) */
-+    fprintf(stderr, "MARK before %s\n", "s->gic = qdev_new");
 +    s->gic = qdev_new("arm_gic");
 +    qdev_prop_set_uint32(s->gic, "num-cpu", 1);
 +    qdev_prop_set_uint32(s->gic, "num-irq", 256);
@@ -235,12 +231,10 @@ index 0000000..a9bbc75
 +    sysbus_realize_and_unref(SYS_BUS_DEVICE(s->gic), &error_fatal);
 +    sysbus_mmio_map(SYS_BUS_DEVICE(s->gic), 0, MSM8998_GICD_BASE);
 +    sysbus_mmio_map(SYS_BUS_DEVICE(s->gic), 1, MSM8998_GICR_BASE);
-+    fprintf(stderr, "MARK before %s\n", "sysbus_connect_irq(SYS_BUS_DEVICE(s->gic), 0");
 +    sysbus_connect_irq(SYS_BUS_DEVICE(s->gic), 0, qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_IRQ));
 +    sysbus_connect_irq(SYS_BUS_DEVICE(s->gic), 1, qdev_get_gpio_in(DEVICE(s->cpu), ARM_CPU_FIQ));
 +
 +    /* PL011 UART at BLSP1 UART2 (0x078AF000) for early XBL console */
-+    fprintf(stderr, "MARK before %s\n", "DeviceState *uart = qdev_new");
 +    DeviceState *uart = qdev_new("pl011");
 +    sysbus_realize_and_unref(SYS_BUS_DEVICE(uart), &error_fatal);
 +    sysbus_mmio_map(SYS_BUS_DEVICE(uart), 0, 0x078AF000ULL);
@@ -257,69 +251,94 @@ index 0000000..a9bbc75
 +                                  machine->kernel_filename);
 +        fprintf(stderr, "msm8998: HLE PBL loaded XBL entry=0x%" PRIx64
 +                    " range=0x%" PRIx64 "-0x%" PRIx64 "\n", elf_entry, low, high);
-+        /* HLE PBL: patch XBL's EL3 sync exception vector (0x14020490) so
-+         * SMC #0 returns success (X0=1) and ERETs, instead of spinning.
-+         * Real faults are still visible with QEMU -d int. */
-+        static const uint32_t smc_ok[] = {
-+            0xd2800020,  /* MOV X0, #1 */
-+            0xd69f03e0,  /* ERET */
-+        };
-+        cpu_physical_memory_write(0x14020490ULL, smc_ok, sizeof(smc_ok));
-+        /* HLE PBL shared IMEM cookie at 0x146bf000: provide valid DDR pointers
-+         * instead of the -1 sentinel that XBL copies then dereferences. */
-+        uint64_t cookie[0xc8 / 8] = {0};
-+        cookie[0] = 0xc1f8db4000000001ULL;      /* DDI cookie magic + version */
-+        cookie[1] = 0x000620E100000001ULL;      /* HWID + flags */
-+        cookie[2] = 0x9FFF7000ULL;              /* log buffer ptr */
-+        cookie[3] = 0x9FFFF000ULL;              /* info block ptr */
-+        cpu_physical_memory_write(0x146bf000ULL, cookie, sizeof(cookie));
-+        /* HLE PBL: XBL's DDI cookie init (sub_1402C4B8) fills 0x146bf000 with
-+         * 0xffffffff sentinels because no real PBL cookie exists.  Replace the
-+         * fill value MOV W1,#-1 with a valid DDR log buffer pointer 0x9FFF7000
-+         * and NOP the word-0 store STR W19,[x9] to preserve the magic. */
-+
-+        /* XBL's sub_1402C4B8 also writes +4 = 2 and then sub_1402C470 reads
-+         * [cookie] vs [cookie+8] and calls sub_14025C70(*(cookie+24),0,*(cookie+32)).
-+         * Keep the DDI cookie header (magic at +0, 2 at +4) and make the
-+         * 0x146bf000 page valid via the fill above. */
 +
 +
 +
++        /* HLE PBL patches: load_elf registers ROM blobs applied at VM reset;
++         * patch the ROM blob contents in-place via rom_ptr() so rom_reset
++         * copies our patched data into guest RAM. */
++        {
++            void *p;
++            uint64_t fill = 0x000000009FFF7000ULL;
++            for (int i = 0; i < 0x1000 / 8; i++) {
++                p = rom_ptr(0x146bf000ULL + i * 8, 8);
++                if (p) memcpy(p, &fill, 8);
++            }
++            uint64_t c0 = 0x00000001C1F8DB40ULL, c1 = 0x000620E100000001ULL;
++            p = rom_ptr(0x146bf000ULL, 8);      if (p) memcpy(p, &c0, 8);
++            p = rom_ptr(0x146bf008ULL, 8);      if (p) memcpy(p, &c1, 8);
++            static const uint32_t smc_ok[] = { 0xD2800000, 0xD69F03E0 };
++            p = rom_ptr(0x14020490ULL, 8);      if (p) memcpy(p, smc_ok, 8);
++            static const uint32_t ret0[] = { 0x52800000, 0xD65F03C0 };
++            p = rom_ptr(0x1403F9ACULL, 8);      if (p) memcpy(p, ret0, 8);
 +
-+        /* Debug watchpoint: log any write to the shared IMEM cookie word at
-+         * 0x146bf010 (the -1 source). */
-+        cpu_watchpoint_insert(CPU(s->cpu), 0x146bf010ULL, 8,
-+                              BP_GDB | BP_MEM_WRITE, NULL);
++            static const uint32_t p1[] = { 0x5293FFE1, 0x72AE0001 };
++            p = rom_ptr(0x1402c4e4ULL, 8);      if (p) memcpy(p, p1, 8);
++            static const uint32_t nop = 0xD503201F;
++            p = rom_ptr(0x1402c4f8ULL, 4);      if (p) memcpy(p, &nop, 4);
++            /* HLE boot-progress: prevent XBL's fatal error handler
++             * sub_14026B60 from hanging in while(1) (0x14026cb8: B .).
++             * Replace the B . with RET so XBL continues on HLE errors. */
++            /* HLE PBL boot handoff: place 5-insn ABL trampoline at 0x14020498
++             * (right after the 2-insn HLE SMC vector at 0x14020490) and patch
++             * XBL's fatal-reset path 0x14026938 with B 0x14020498. */
++            static const uint32_t trampoline[] = {
++                0xD2800000 | (((0x9FFF0000ULL >> 0) & 0xFFFF) << 5) | 27,
++                0xF2A00000 | (((0x9FFF0000ULL >> 16) & 0xFFFF) << 5) | 27,
++                0xD2800000 | (((0x9FA30250ULL >> 0) & 0xFFFF) << 5) | 16,
++                0xF2A00000 | (((0x9FA30250ULL >> 16) & 0xFFFF) << 5) | 16,
++                0xD61F0200,  /* BR X16 */
++            };
++            uint32_t jmp = 0x14000000 | (((0x14020498ULL - (0x14026cb8ULL)) >> 2) & 0x3FFFFFF);
++            p = rom_ptr(0x14020498ULL, sizeof(trampoline));
++            if (p) memcpy(p, trampoline, sizeof(trampoline));
++            p = rom_ptr(0x14026cb8ULL, 4);
++            if (p) memcpy(p, &jmp, 4);
++            /* HLE PBL shared data struct at 0x146bf000 (0xA8 bytes) consumed
++             * by sbl1_main: +24 = flash dev info ptr, +32 = flash type,
++             * +80 = boot info blob ptr.  Point them into our HLE DDR cookie
++             * page so XBL initialises qword_1407F3F0 / qword_1407FB18. */
++            uint64_t flash_info = 0x146BF400ULL;
++            uint64_t boot_info  = 0x146BF500ULL;
++            uint32_t flash_type = 2;   /* SDCC/UFS */
++            p = rom_ptr(0x146bf018ULL, 8); if (p) memcpy(p, &flash_info, 8);
++            p = rom_ptr(0x146bf020ULL, 4); if (p) memcpy(p, &flash_type, 4);
++            p = rom_ptr(0x146bf050ULL, 8); if (p) memcpy(p, &boot_info, 8);
 +
-+        /* HLE PBL: fill the entire PBL shared IMEM cookie page 0x146bf000
-+         * with valid DDR pointers (not -1), so XBL's copies/dereferences of
-+         * this structure cannot fault. */
-+        uint64_t fill = 0x000000009FFF7000ULL;
-+        for (int i = 0; i < 0x1000 / 8; i++)
-+            cpu_physical_memory_write(0x146bf000ULL + i * 8, &fill, 8);
-+        uint64_t cookie0 = 0xc1f8db4000000001ULL, cookie1 = 0x000620E100000001ULL;
-+        cpu_physical_memory_write(0x146bf000ULL, &cookie0, 8);
-+        cpu_physical_memory_write(0x146bf008ULL, &cookie1, 8);
 +
-+        /* HLE PBL: prevent sub_1402C4B8 from filling the PBL cookie with -1.
-+         * Replace MOV W1,#-1 at 0x1402c4e4 with MOV W1,#0x9FFF7000 (valid DDR)
-+         * and NOP the STR W19,[x9] at 0x1402c4f8 that clobbers the magic. */
-+        static const uint32_t ddi_p1[] = { 0x5293FFE1, 0x72AE0001 };
-+        static const uint32_t ddi_nop = 0xD503201F;
-+        cpu_physical_memory_write(0x1402c4e4ULL, ddi_p1, sizeof(ddi_p1));
-+        cpu_physical_memory_write(0x1402c4f8ULL, &ddi_nop, sizeof(ddi_nop));
++        }
++
++        /* HLE PBL also loads the ABL boot image at its linked VA 0x9FA00000 */
++        /* Load the decrypted LinuxLoader PE32 at its linked VA 0x9FA000B8.
++         * PE entry point is Qcom_FastbootInitialize at 0x9FA30250. */
++        const char *pe_path = "/workspace/research/quest1_tz/q1_16476800119700000_linuxloader.pe";
++        FILE *fp = fopen(pe_path, "rb");
++        if (fp) {
++            fseek(fp, 0, SEEK_END); long sz = ftell(fp); fseek(fp, 0, SEEK_SET);
++            uint8_t *pe = g_malloc(sz);
++            if (fread(pe, 1, sz, fp) == (size_t)sz && pe[0] == 'M' && pe[1] == 'Z') {
++                uint32_t pe_off = *(uint32_t *)(pe + 0x3c);
++                uint16_t nsec = *(uint16_t *)(pe + pe_off + 6);
++                uint32_t opt_sz = *(uint16_t *)(pe + pe_off + 20);
++                uint8_t *sh = pe + pe_off + 24 + opt_sz;
++                for (int i = 0; i < nsec; i++) {
++                    uint32_t vsz = *(uint32_t *)(sh + 8);
++                    uint32_t va  = *(uint32_t *)(sh + 12);
++                    uint32_t rsz = *(uint32_t *)(sh + 16);
++                    uint32_t ra  = *(uint32_t *)(sh + 20);
++                    if (rsz && vsz)
++                        cpu_physical_memory_write(0x9FA000B8ULL + va, pe + ra, rsz);
++                    sh += 40;
++                }
++                fprintf(stderr, "msm8998: HLE PBL loaded plaintext ABL PE (%ld B) @0x9FA000B8\n", sz);
++            }
++            g_free(pe); fclose(fp);
++        }
 +        s->entry = elf_entry;
-+        cpu_set_pc(CPU(s->cpu), elf_entry);
 +    } else {
-+        cpu_set_pc(CPU(s->cpu), MSM8998_IMEM_BASE);
++        s->entry = MSM8998_IMEM_BASE;
 +    }
 +
-+    {
-+        uint8_t chk[8];
-+        cpu_physical_memory_read(0x1402c4e4ULL, chk, 8);
-+        fprintf(stderr, "msm8998: 0x1402c4e4 = %02x%02x%02x%02x %02x%02x%02x%02x\n",
-+                chk[0],chk[1],chk[2],chk[3],chk[4],chk[5],chk[6],chk[7]);
-+    }
 +    qemu_register_reset(msm8998_cpu_reset, s);
 +}
 +
