@@ -1,0 +1,13 @@
+*.log
+*.i64
+*.id0
+*.id1
+*.nam
+*.til
+*.o
+*.bin
+*.img
+*.mbn
+__pycache__/
+build/
+qemu-src/

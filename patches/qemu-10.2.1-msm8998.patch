@@ -1,0 +1,126 @@
+diff --git a/hw/arm/Kconfig b/hw/arm/Kconfig
+index 7877506..b29d810 100644
+--- a/hw/arm/Kconfig
++++ b/hw/arm/Kconfig
+@@ -693,3 +693,11 @@ config ARMSSE
+     select UNIMP
+     select SSE_COUNTER
+     select SSE_TIMER
++
++config MSM8998
++    bool
++    default y
++    depends on TCG && AARCH64
++    select ARM_GIC
++    select PL011
++    select UNIMP
+diff --git a/hw/arm/meson.build b/hw/arm/meson.build
+index aeaf654..3daa6e7 100644
+--- a/hw/arm/meson.build
++++ b/hw/arm/meson.build
+@@ -104,6 +104,8 @@ arm_common_ss.add(when: 'CONFIG_SX1', if_true: files('omap_sx1.c'))
+ arm_common_ss.add(when: 'CONFIG_VERSATILE', if_true: files('versatilepb.c'))
+ arm_common_ss.add(when: 'CONFIG_VEXPRESS', if_true: files('vexpress.c'))
+ 
++arm_common_ss.add(when: 'CONFIG_MSM8998', if_true: files('msm8998.c'))
++
+ arm_common_ss.add(files('boot.c'))
+ 
+ hw_arch += {'arm': arm_ss}
+diff --git a/target/arm/cpregs.h b/target/arm/cpregs.h
+index 48a406a..c16437c 100644
+--- a/target/arm/cpregs.h
++++ b/target/arm/cpregs.h
+@@ -55,6 +55,8 @@ enum {
+     ARM_CP_GCSPOPCX              = 0x000c,
+     ARM_CP_GCSSS1                = 0x000d,
+     ARM_CP_GCSSS2                = 0x000e,
++    /* Flag (MSM8998 HLE): IC IALLU invalidates cached TCG TBs. */
++    ARM_CP_MSM_ICIALLU           = 1 << 30,
+ 
+     /* Flag: reads produce resetvalue; writes ignored. */
+     ARM_CP_CONST                 = 1 << 4,
+diff --git a/target/arm/helper.c b/target/arm/helper.c
+index 633d314..f247bec 100644
+--- a/target/arm/helper.c
++++ b/target/arm/helper.c
+@@ -39,6 +39,8 @@
+ #define HELPER_H "tcg/helper.h"
+ #include "exec/helper-proto.h.inc"
+ 
++
++
+ static void switch_mode(CPUARMState *env, int mode);
+ 
+ int compare_u64(const void *a, const void *b)
+@@ -3569,7 +3571,7 @@ static const ARMCPRegInfo v8_cp_reginfo[] = {
+       .accessfn = access_ticab },
+     { .name = "IC_IALLU", .state = ARM_CP_STATE_AA64,
+       .opc0 = 1, .opc1 = 0, .crn = 7, .crm = 5, .opc2 = 0,
+-      .access = PL1_W, .type = ARM_CP_NOP,
++      .access = PL1_W, .type = ARM_CP_NOP | ARM_CP_MSM_ICIALLU,
+       .fgt = FGT_ICIALLU,
+       .accessfn = access_tocu },
+     { .name = "IC_IVAU", .state = ARM_CP_STATE_AA64,
+diff --git a/target/arm/helper.h b/target/arm/helper.h
+index f340a49..669fde6 100644
+--- a/target/arm/helper.h
++++ b/target/arm/helper.h
+@@ -9,3 +9,4 @@
+ #endif
+ 
+ #include "tcg/helper-mve.h"
++
+diff --git a/target/arm/tcg/helper-a64.c b/target/arm/tcg/helper-a64.c
+index ba1d775..c4a9307 100644
+--- a/target/arm/tcg/helper-a64.c
++++ b/target/arm/tcg/helper-a64.c
+@@ -22,6 +22,7 @@
+ #include "cpu.h"
+ #include "gdbstub/helpers.h"
+ #include "exec/helper-proto.h"
++#include "exec/translation-block.h"
+ #include "qemu/host-utils.h"
+ #include "qemu/log.h"
+ #include "qemu/main-loop.h"
+@@ -781,6 +782,13 @@ illegal_return:
+ }
+ #endif /* !CONFIG_USER_ONLY */
+ 
++/* MSM8998 cache-accuracy HLE: IC IALLU invalidates cached TCG TBs so code
++ * written by USB DMA (which does NOT invalidate TBs) becomes visible. */
++void HELPER(msm_ic_iallu)(CPUARMState *env)
++{
++    tb_invalidate_phys_range(env_cpu(env), 0, 0xffffffffffffffffULL);
++}
++
+ void HELPER(dc_zva)(CPUARMState *env, uint64_t vaddr_in)
+ {
+     uintptr_t ra = GETPC();
+diff --git a/target/arm/tcg/helper-a64.h b/target/arm/tcg/helper-a64.h
+index b6008b5..5c4a32c 100644
+--- a/target/arm/tcg/helper-a64.h
++++ b/target/arm/tcg/helper-a64.h
+@@ -81,6 +81,7 @@ DEF_HELPER_3(vfp_ah_maxs, f32, f32, f32, fpst)
+ DEF_HELPER_3(vfp_ah_maxd, f64, f64, f64, fpst)
+ 
+ DEF_HELPER_FLAGS_2(dc_zva, TCG_CALL_NO_WG, void, env, i64)
++DEF_HELPER_1(msm_ic_iallu, void, env)
+ 
+ DEF_HELPER_FLAGS_3(pacia, TCG_CALL_NO_WG, i64, env, i64, i64)
+ DEF_HELPER_FLAGS_3(pacib, TCG_CALL_NO_WG, i64, env, i64, i64)
+diff --git a/target/arm/tcg/translate-a64.c b/target/arm/tcg/translate-a64.c
+index cde22a5..7996d74 100644
+--- a/target/arm/tcg/translate-a64.c
++++ b/target/arm/tcg/translate-a64.c
+@@ -2964,6 +2964,10 @@ static void handle_sys(DisasContext *s, bool isread,
+     }
+ 
+     /* Handle special cases first */
++    if (ri->type & ARM_CP_MSM_ICIALLU) {
++        gen_helper_msm_ic_iallu(tcg_env);
++        return;
++    }
+     switch (ri->type & ARM_CP_SPECIAL_MASK) {
+     case 0:
+         break;
