@@ -1,9 +1,9 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..927d0b9
+index 0000000..49d0837
 --- /dev/null
 +++ b/hw/arm/msm8998.c
-@@ -0,0 +1,731 @@
+@@ -0,0 +1,732 @@
 +/*
 + * Qualcomm MSM8998 / APQ8098 (Meta Quest 1) machine with HLE PBL.
 + *
@@ -462,6 +462,7 @@ index 0000000..927d0b9
 +        cpu_physical_memory_write(0x9FA27084ULL, canary_ok, sizeof(canary_ok));
 +        cpu_physical_memory_write(0x9FA270A4ULL, canary_ok, sizeof(canary_ok));
 +        cpu_physical_memory_write(0x9FA36370ULL, canary_ok, sizeof(canary_ok));
++        cpu_physical_memory_write(0x9FA04FE8ULL, canary_ok, sizeof(canary_ok));
 +        /* HLE ABL: turn CpuDeadLoop (sub_9FA08994) into a no-op return so
 +         * debug assertions in the minimal DXE environment don't halt boot. */
 +        static const uint32_t deadloop_ret[] = { 0x52800000, 0xD65F03C0 };

@@ -456,6 +456,7 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FA27084ULL, canary_ok, sizeof(canary_ok));
         cpu_physical_memory_write(0x9FA270A4ULL, canary_ok, sizeof(canary_ok));
         cpu_physical_memory_write(0x9FA36370ULL, canary_ok, sizeof(canary_ok));
+        cpu_physical_memory_write(0x9FA04FE8ULL, canary_ok, sizeof(canary_ok));
         /* HLE ABL: turn CpuDeadLoop (sub_9FA08994) into a no-op return so
          * debug assertions in the minimal DXE environment don't halt boot. */
         static const uint32_t deadloop_ret[] = { 0x52800000, 0xD65F03C0 };
