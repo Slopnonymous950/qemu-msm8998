@@ -45,6 +45,11 @@ build/qemu-system-aarch64 -M msm8998,abl-pe=/path/to/abl_pe.bin \
   -d int,unimp,cpu -D boot.log -no-reboot
 ```
 
+USB30_PRIM TCP gadget: pass `-M msm8998,fb-chardev=fb` together with
+`-chardev socket,id=fb,host=127.0.0.1,port=12345,server=on,wait=off`. Guest MMIO
+`0x0A800000+0x00/0x04` drains host bulk-OUT bytes, `+0x08` sends bulk-IN bytes
+to the host, `+0x0C` reports ready. `scripts/fb_tcp.py` is a minimal client.
+
 Optional `-M msm8998,fastboot-harness=on` hands off directly to ABL's
 `Qcom_FastbootInitialize` (0x9FA30250) with pre-initialised fastboot globals,
 bypassing EDK2 DXE init; default (`off`) enters `_ModuleEntryPoint`

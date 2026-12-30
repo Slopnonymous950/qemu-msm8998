@@ -22,6 +22,7 @@
 #include "hw/arm/machines-qom.h"
 #include "hw/intc/arm_gic.h"
 #include "hw/char/pl011.h"
+#include "chardev/char.h"
 #include "hw/loader.h"
 #include "hw/qdev-properties.h"
 #include "hw/qdev-properties-system.h"
@@ -74,6 +75,7 @@ typedef struct MSM8998State {
     uint64_t entry;
     char *abl_pe;
     bool fastboot_harness;
+    char *fb_chardev;
 } MSM8998State;
 
 /* -------------------------------------------------------------------------
@@ -159,6 +161,100 @@ static const MemoryRegionOps msm8998_rpm_mmio_ops = {
     .impl = { .min_access_size = 1, .max_access_size = 8 },
     .valid = { .min_access_size = 1, .max_access_size = 8 },
 };
+
+
+/* -------------------------------------------------------------------------
+ * HLE USB30_PRIM TCP gadget (MMIO 0x0A800000):
+ *   +0x00 RO  drain one bulk-OUT byte from host FIFO (0 if empty)
+ *   +0x04 RO  bulk-OUT bytes available
+ *   +0x08 WO  write one bulk-IN byte to host chardev
+ *   +0x0C RO  status (1 = ready)
+ * Host connects via -M msm8998,fb-chardev=<id> with a socket chardev.
+ * ------------------------------------------------------------------------- */
+#define TYPE_MSM8998_USB "msm8998-usb-gadget"
+#define MSM8998_USB(obj) OBJECT_CHECK(MSM8998Usb, (obj), TYPE_MSM8998_USB)
+
+typedef struct MSM8998Usb {
+    SysBusDevice parent_obj;
+    MemoryRegion mmio;
+    CharFrontend chr;
+    uint8_t fifo[65536];
+    uint32_t head, tail;
+} MSM8998Usb;
+
+static int msm8998_usb_can_rx(void *opaque)
+{
+    MSM8998Usb *u = MSM8998_USB(opaque);
+    return ((u->tail - u->head) & 0xFFFF) < 0xFFFE;
+}
+
+static void msm8998_usb_chr_write(void *opaque, const uint8_t *buf, int size)
+{
+    MSM8998Usb *u = MSM8998_USB(opaque);
+    int i = 0;
+    for (; i < size && msm8998_usb_can_rx(u); i++)
+        u->fifo[u->tail++ & 0xFFFF] = buf[i];
+}
+
+static uint64_t msm8998_usb_read(void *opaque, hwaddr addr, unsigned size)
+{
+    MSM8998Usb *u = MSM8998_USB(opaque);
+    switch (addr) {
+    case 0x00:
+        return u->head != u->tail ? u->fifo[u->head++ & 0xFFFF] : 0;
+    case 0x04:
+        return (u->tail - u->head) & 0xFFFF;
+    case 0x0C:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static void msm8998_usb_write(void *opaque, hwaddr addr, uint64_t val,
+                              unsigned size)
+{
+    MSM8998Usb *u = MSM8998_USB(opaque);
+    if (addr == 0x08) {
+        uint8_t b = val & 0xFF;
+        qemu_chr_fe_write_all(&u->chr, &b, 1);
+    }
+}
+
+static const MemoryRegionOps msm8998_usb_ops = {
+    .read = msm8998_usb_read,
+    .write = msm8998_usb_write,
+    .endianness = DEVICE_LITTLE_ENDIAN,
+    .impl = { .min_access_size = 1, .max_access_size = 4 },
+    .valid = { .min_access_size = 1, .max_access_size = 4 },
+};
+
+static void msm8998_usb_realize(DeviceState *dev, Error **errp)
+{
+    MSM8998Usb *u = MSM8998_USB(dev);
+    memory_region_init_io(&u->mmio, OBJECT(dev), &msm8998_usb_ops, u,
+                          "msm8998.usb30-prim", 0x10000);
+    sysbus_init_mmio(SYS_BUS_DEVICE(dev), &u->mmio);
+    qemu_chr_fe_set_handlers(&u->chr, msm8998_usb_can_rx,
+                             msm8998_usb_chr_write, NULL, NULL, u, NULL, true);
+}
+
+static void msm8998_usb_class_init(ObjectClass *oc, const void *data)
+{
+    DeviceClass *dc = DEVICE_CLASS(oc);
+    dc->realize = msm8998_usb_realize;
+    dc->user_creatable = false;
+}
+
+static const TypeInfo msm8998_usb_types[] = {
+    {
+        .name = TYPE_MSM8998_USB,
+        .parent = TYPE_SYS_BUS_DEVICE,
+        .instance_size = sizeof(MSM8998Usb),
+        .class_init = msm8998_usb_class_init,
+    },
+};
+DEFINE_TYPES(msm8998_usb_types)
 
 /* -------------------------------------------------------------------------
  * HLE PBL: set initial CPU state as PBL would before jumping to XBL.
@@ -436,6 +532,18 @@ static void msm8998_init(MachineState *machine)
     sysbus_connect_irq(SYS_BUS_DEVICE(uart), 0,
                        qdev_get_gpio_in(DEVICE(s->gic), 32 + 11));
 
+    /* HLE USB30_PRIM TCP gadget */
+    {
+        DeviceState *usb = qdev_new(TYPE_MSM8998_USB);
+        if (s->fb_chardev) {
+            Chardev *chr = qemu_chr_find(s->fb_chardev);
+            if (chr)
+                qemu_chr_fe_init(&MSM8998_USB(usb)->chr, chr, &error_fatal);
+        }
+        sysbus_realize_and_unref(SYS_BUS_DEVICE(usb), &error_fatal);
+        sysbus_mmio_map(SYS_BUS_DEVICE(usb), 0, MSM8998_USB30_BASE);
+    }
+
     /* HLE PBL: load XBL ELF from -kernel (or xbl= property) */
     if (machine->kernel_filename) {
         uint64_t elf_entry, low, high;
@@ -557,6 +665,17 @@ static void msm8998_init(MachineState *machine)
     qemu_register_reset(msm8998_cpu_reset, s);
 }
 
+static char *msm8998_get_fb_chardev(Object *obj, Error **errp)
+{
+    return MSM8998_MACHINE(obj)->fb_chardev;
+}
+static void msm8998_set_fb_chardev(Object *obj, const char *value, Error **errp)
+{
+    MSM8998State *s = MSM8998_MACHINE(obj);
+    g_free(s->fb_chardev);
+    s->fb_chardev = g_strdup(value);
+}
+
 static char *msm8998_get_abl_pe(Object *obj, Error **errp)
 {
     return MSM8998_MACHINE(obj)->abl_pe;
@@ -589,6 +708,9 @@ static void msm8998_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_bool(oc, "fastboot-harness",
                                    msm8998_get_fb_harness,
                                    msm8998_set_fb_harness);
+    object_class_property_add_str(oc, "fb-chardev",
+                                  msm8998_get_fb_chardev,
+                                  msm8998_set_fb_chardev);
     mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-a53");
     mc->max_cpus = 1;
 }
