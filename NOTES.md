@@ -225,3 +225,23 @@ dump is needed to populate the exact config node structure.
 - UFS GPTs (`gpt0.img`..`gpt5.img`) parsed: LUN3 holds `cdt` (512 B, zero)
   and `ddr` (128 KiB, type 9cc1a0206a28fa429ce7f64c3226a794). `ddr.img`
   has not been dumped yet; it is the remaining candidate for PBL's config DB.
+
+### HLE EFI / fastboot harness progress (track 2)
+
+- Dedicated ABL stack: handoff trampoline sets `SP_EL3 = 0x9FFF7000` (32 KiB,
+  separate from XBL's 12 KiB stack) and saves X30 at `0x9FFF7FF0`;
+  `Qcom_FastbootInitialize` epilogue restores X30 from that slot.
+- `fastboot-harness=on` now enters `Qcom_FastbootUsbDeviceStart` (`0x9FA2E960`)
+  — the real fastboot entry that calls `Qcom_FastbootInitialize` and then
+  `while(1) Qcom_QueueUsbReceive()`.
+- HLE additions: `GetMemoryMap` reports `*Size=0x30` (one descriptor),
+  callable vtable slots at `0x9FFF0000`/`0x9FFFA000`, HLE BoardInfo protocol
+  (`sub_9FA0A2DC`), no-op internal pool-free (`sub_9FA04E48`), assert guard
+  `sub_9FA210A4` sets Z=1, `dword_9FA7E3D0 = 3` platform type,
+  `UsbDeviceProtocol->Send` wired to USB30_PRIM TCP gadget.
+- Progress: default path 455 -> 569 distinct ABL PCs; harness path 187 -> 505
+  distinct ABL PCs (peak 667 / 4 exceptions at one checkpoint).
+- Current blocker: `Qcom_DeviceInfoInit` / `sub_9FA1C148` Data Abort on
+  board-info flags sourced from XBL's platform/HOB handoff; fixes to the
+  remaining EFI variable/board-info protocol state are needed to enter the
+  `Qcom_QueueUsbReceive` command loop and verify `getvar:unlocked`.

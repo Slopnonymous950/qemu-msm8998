@@ -420,6 +420,13 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FFF9200ULL, loc_proto, sizeof(loc_proto));
         uint64_t loc_proto_fn = 0x9FFF9200ULL;
         cpu_physical_memory_write(0x9FFF8C40ULL, &loc_proto_fn, 8);  /* LocateProtocol (gBS+0x140) */
+        /* Callable method slots for HLE protocol interfaces queried by
+         * ABL's BoardInit / verified-boot / device-info protocols. */
+        uint64_t method_ok = 0x9FFF9100ULL;
+        for (int off = 0; off <= 0x48; off += 8) {
+            cpu_physical_memory_write(0x9FFF0000ULL + off, &method_ok, 8);
+            cpu_physical_memory_write(0x9FFFA000ULL + off, &method_ok, 8);
+        }
         /* HLE AllocatePages (gBS+0x40): bump allocator from DDR 0xA0000000,
          * writes allocated page address to *X3 and returns EFI_SUCCESS. */
         static const uint32_t alloc_pages[] = {
@@ -481,7 +488,7 @@ static void msm8998_cpu_reset(void *opaque)
         /* HLE GetMemoryMap (gBS+0x38): returns EFI_BUFFER_TOO_SMALL + 0x1000
          * on probe, and fills a conventional-memory descriptor on real call. */
         static const uint32_t get_memmap[] = {
-            0xD282000A, 0xF900000A, 0xD280002B, 0xF900004B,
+            0xD280060A, 0xF900000A, 0xD280002B, 0xF900004B,
             0xD280060B, 0xF900006B, 0xD280002B, 0xB900008B,
             0xB4000181, 0xD28000EB, 0xF900002B, 0xD2B0000C,
             0xF900042C, 0xF900083F, 0xD2A0008C, 0xF9000C2C,
@@ -514,6 +521,29 @@ static void msm8998_cpu_reset(void *opaque)
         static const uint32_t nop2[2] = { 0xD503201F, 0xD503201F };
         cpu_physical_memory_write(0x9FA31094ULL, nop2, sizeof(nop2));
         cpu_physical_memory_write(0x9FA2040CULL, deadloop_ret, sizeof(deadloop_ret));
+        if (s->fastboot_harness) {
+            /* HLE BoardInfo protocol: sub_9FA0A2DC returns EFI_SUCCESS. */
+            static const uint32_t board_ok[] = { 0x52800000, 0xD65F03C0 };
+            cpu_physical_memory_write(0x9FA0A2DCULL, board_ok, sizeof(board_ok));
+            /* Restore saved return address in Qcom_FastbootInitialize epilogue
+             * (ABL's stack-canary checks leave X30 clobbered in HLE). */
+            static const uint32_t epilogue_fix[] = {
+                0xD28FFE10, 0xF2B3FFF0, 0xF940021E, 0xD65F03C0,
+            };
+            cpu_physical_memory_write(0x9FA310BCULL, epilogue_fix, sizeof(epilogue_fix));
+            /* Bump allocator has no pool headers: make ABL's internal
+             * pool-free wrapper a no-op. */
+            static const uint32_t free_noop[] = { 0x52800000, 0xD65F03C0 };
+            cpu_physical_memory_write(0x9FA04E48ULL, free_noop, sizeof(free_noop));
+            /* XBL sets ABL's platform type (0..3) before handoff; the PE's
+             * 0xFFFF0001 sentinel is invalid and causes an out-of-range index. */
+            uint32_t platform_type = 3;
+            cpu_physical_memory_write(0x9FA7E3D0ULL, &platform_type, 4);
+            /* sub_9FA210A4 is an empty stub used as assert-guard in
+             * sub_9FA20B64; make it set Z=1 (pass) so B.NE is not taken. */
+            static const uint32_t assert_pass[] = { 0x52800000, 0xEB00001F, 0xD65F03C0 };
+            cpu_physical_memory_write(0x9FA210A4ULL, assert_pass, sizeof(assert_pass));
+        }
 
 
         /* PCD PcdDebugPropertyMask (byte_9FA57FD4): 0 disables fatal debug
@@ -675,22 +705,24 @@ static void msm8998_init(MachineState *machine)
              * X0 = 0x9FA000B8 (FV/PE base), X1 = 0x9A000 (PE size),
              * and SP_EL3 = 0x9FFF0000 (EDK2 stack). */
             uint64_t x0 = s->fastboot_harness ? 0x9FA8F000ULL : 0x9FA000B8ULL;
-            uint64_t target = s->fastboot_harness ? 0x9FA30250ULL : 0x9FA010B8ULL;
+            uint64_t target = s->fastboot_harness ? 0x9FA2E960ULL : 0x9FA010B8ULL;
             static const uint32_t trampoline[] = {
-                0xD2800000 | (((0x9FFF0000ULL >> 0) & 0xFFFF) << 5) | 27, /* X27 = stack/HIH */
-                0xF2A00000 | (((0x9FFF0000ULL >> 16) & 0xFFFF) << 5) | 27,
+                0xD2800000 | (((0x9FFF7000ULL >> 0) & 0xFFFF) << 5) | 27, /* X27 = ABL stack top */
+                0xF2A00000 | (((0x9FFF7000ULL >> 16) & 0xFFFF) << 5) | 27,
+                0x9100037F, /* MOV SP, X27 (give ABL its own 32 KiB stack) */
+                0xD28FFE11, 0xF2B3FFF1, 0xF900023E, /* save X30 to 0x9FFF7FF0 */
                 0, 0,  /* MOVZ/MOVK X0 (patched below) */
                 0xD2800000 | (((0x9FFF8000ULL >> 0) & 0xFFFF) << 5) | 1,   /* X1 = SysTable */
                 0xF2A00000 | (((0x9FFF8000ULL >> 16) & 0xFFFF) << 5) | 1,
                 0, 0,  /* MOVZ/MOVK X16 (patched below) */
                 0xD61F0200,  /* BR X16 */
             };
-            uint32_t tramp[9];
+            uint32_t tramp[13];
             memcpy(tramp, trampoline, sizeof(tramp));
-            tramp[2] = 0xD2800000 | (((x0 >> 0) & 0xFFFF) << 5) | 0;
-            tramp[3] = 0xF2A00000 | (((x0 >> 16) & 0xFFFF) << 5) | 0;
-            tramp[6] = 0xD2800000 | (((target >> 0) & 0xFFFF) << 5) | 16;
-            tramp[7] = 0xF2A00000 | (((target >> 16) & 0xFFFF) << 5) | 16;
+            tramp[6] = 0xD2800000 | (((x0 >> 0) & 0xFFFF) << 5) | 0;
+            tramp[7] = 0xF2A00000 | (((x0 >> 16) & 0xFFFF) << 5) | 0;
+            tramp[10] = 0xD2800000 | (((target >> 0) & 0xFFFF) << 5) | 16;
+            tramp[11] = 0xF2A00000 | (((target >> 16) & 0xFFFF) << 5) | 16;
             if (s->pbl_handoff) {
                 /* HLE SDCC hotplug query: PBL flash backing is synthetic,
                  * so return slot 1 directly instead of walking the factory CDT. */
