@@ -1,9 +1,9 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..fe7606d
+index 0000000..8ccc2ca
 --- /dev/null
 +++ b/hw/arm/msm8998.c
-@@ -0,0 +1,596 @@
+@@ -0,0 +1,609 @@
 +/*
 + * Qualcomm MSM8998 / APQ8098 (Meta Quest 1) machine with HLE PBL.
 + *
@@ -338,6 +338,19 @@ index 0000000..fe7606d
 +        cpu_physical_memory_write(0x9FFF9400ULL, ev_stub, sizeof(ev_stub));
 +        uint64_t ev_fn = 0x9FFF9400ULL;
 +        cpu_physical_memory_write(0x9FFF8B50ULL, &ev_fn, 8);  /* gBS+0x50 CreateEvent */
++        /* HLE GetMemoryMap (gBS+0x38): returns EFI_BUFFER_TOO_SMALL + 0x1000
++         * on probe, and fills a conventional-memory descriptor on real call. */
++        static const uint32_t get_memmap[] = {
++            0xD282000A, 0xF900000A, 0xD280002B, 0xF900004B,
++            0xD280060B, 0xF900006B, 0xD280002B, 0xB900008B,
++            0xB4000181, 0xD28000EB, 0xF900002B, 0xD2B0000C,
++            0xF900042C, 0xF900083F, 0xD2A0008C, 0xF9000C2C,
++            0xD28001EC, 0xF900102C, 0x52800000, 0xD65F03C0,
++            0xD28000A0, 0xF2F00000, 0xD65F03C0,
++        };
++        cpu_physical_memory_write(0x9FFF9700ULL, get_memmap, sizeof(get_memmap));
++        uint64_t memmap_fn = 0x9FFF9700ULL;
++        cpu_physical_memory_write(0x9FFF8B38ULL, &memmap_fn, 8);  /* gBS+0x38 */
 +        cpu_physical_memory_write(0x9FFF8C00ULL, &ev_fn, 8);  /* gBS+0x100 CreateEventEx */
 +        uint64_t bump = 0xA0000000ULL, alloc_fn = 0x9FFF9300ULL;
 +        cpu_physical_memory_write(0x9FFFB000ULL, &bump, 8);
