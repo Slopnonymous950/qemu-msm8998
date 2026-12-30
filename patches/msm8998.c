@@ -309,6 +309,7 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FA08994ULL, deadloop_ret, sizeof(deadloop_ret));
         cpu_physical_memory_write(0x9FA2040CULL, deadloop_ret, sizeof(deadloop_ret));
 
+
         /* PCD PcdDebugPropertyMask (byte_9FA57FD4): 0 disables fatal debug
          * assertions in this HLE environment. */
 
@@ -402,8 +403,14 @@ static void msm8998_init(MachineState *machine)
             uint64_t c0 = 0x00000001C1F8DB40ULL, c1 = 0x000620E100000001ULL;
             p = rom_ptr(0x146bf000ULL, 8);      if (p) memcpy(p, &c0, 8);
             p = rom_ptr(0x146bf008ULL, 8);      if (p) memcpy(p, &c1, 8);
-            static const uint32_t smc_ok[] = { 0xD2800000, 0xD69F03E0 };
-            p = rom_ptr(0x14020490ULL, 8);      if (p) memcpy(p, smc_ok, 8);
+            static const uint32_t smc_ok[] = {
+                0xD53E4030,  /* MRS X16, ELR_EL3 */
+                0x91001210,  /* ADD X16, X16, #4 (skip trapped UNDEF/SMC insn) */
+                0xD51E4030,  /* MSR ELR_EL3, X16 */
+                0xD2800000,  /* MOV X0, #0 */
+                0xD69F03E0,  /* ERET */
+            };
+            p = rom_ptr(0x14020490ULL, sizeof(smc_ok)); if (p) memcpy(p, smc_ok, sizeof(smc_ok));
             static const uint32_t ret0[] = { 0x52800000, 0xD65F03C0 };
             p = rom_ptr(0x1403F9ACULL, 8);      if (p) memcpy(p, ret0, 8);
 
@@ -431,8 +438,8 @@ static void msm8998_init(MachineState *machine)
                 0xF2A00000 | (((0x9FA010B8ULL >> 16) & 0xFFFF) << 5) | 16,
                 0xD61F0200,  /* BR X16 */
             };
-            uint32_t jmp = 0x14000000 | (((0x14020498ULL - (0x14026cb8ULL)) >> 2) & 0x3FFFFFF);
-            p = rom_ptr(0x14020498ULL, sizeof(trampoline));
+            uint32_t jmp = 0x14000000 | (((0x140204B0ULL - (0x14026cb8ULL)) >> 2) & 0x3FFFFFF);
+            p = rom_ptr(0x140204B0ULL, sizeof(trampoline));
             if (p) memcpy(p, trampoline, sizeof(trampoline));
             p = rom_ptr(0x14026cb8ULL, 4);
             if (p) memcpy(p, &jmp, 4);
