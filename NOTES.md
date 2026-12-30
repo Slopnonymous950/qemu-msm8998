@@ -299,3 +299,28 @@ dump is needed to populate the exact config node structure.
 - Random-size AllocatePoolCopy calls in `Qcom_FastbootInitialize` persist;
   they originate from ABL's DXE variable/partition publishing state that
   XBL normally populates before the handoff.
+
+### PBL config-DB synthesis blueprint (pbl-handoff=on)
+
+XBL builds its config database from its own `0x0D00CAFE` nodes at
+`0x14071F98..0x140720C0` (names `/hdev/sdc2..4`, `BDEV_UFS_DRIVER`,
+`BDEV_DEVNULL_DRIVER`) via `sub_1403D4B0` / `sub_1403D538`, filling:
+- `byte_14083380` (560 B config-source array, 56 B stride),
+- `unk_140835C0` (80 B CDT entries, count `dword_140835B0`),
+- `dword_140835B4` (config handle refcount, incremented by `sub_1403C8F0`,
+  decremented by `sub_1403C980`; fatal `0x72` via `sub_14027048` if <= 0),
+- `dword_14085360` (config DB refcount, decremented by `sub_1403D1E0`).
+
+Our synthetic flash descriptor chain (`FD` at `0x1403FC00`, built by
+`0x1403F800` from template `0x1403FA00`) injects an extra `0x0D00CAFE` node
+(`CN` at `0x1403FD00`, magic at `+0x28`, vtable `0x1403FD40` with auth
+callbacks `0x1403C258` and read shim `0x1403C1E8`) to serve ABL flash reads.
+That extra node unbalances XBL's config acquire/release counts.
+
+Tried and reverted: patching the release helpers `sub_1403C980`, `sub_1403D1E0`,
+`sub_1402D860`, and `sub_14027048` to no-ops clears `boot_elf_loader.c:545`
+but XBL subsequently dereferences an unbalanced config-list node
+(Data Abort at `0x14029778`, FAR `0xa0`, or Prefetch Abort storms). Faithful
+synthesis requires constructing matching acquire/release config nodes rather
+than suppressing the checks. Best verified `pbl-handoff=on` state: 61
+exceptions, 1 flash-read shim call (ABL ELF header read + auth SMCs).
