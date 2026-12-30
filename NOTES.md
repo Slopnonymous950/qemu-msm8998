@@ -193,3 +193,12 @@ IDA names/types applied to `/workspace/research/quest1_tz/xbl.img.i64`:
   `0x1000034`), where the real PBL flash image backend is needed.
 - The genuine flash ABL ELF image is `abl_16476800119700000.img` (274,432 B,
   ELF32 ARM64 header, entry `0x9FA00000`, matching our decrypted PE version).
+
+### ABL flash image backing (WIP)
+
+`-M msm8998,pbl-handoff=on,abl-flash=<abl ELF image>` loads the real ABL ELF
+flash image at guest `0x85F80000` and constructs a synthetic flash descriptor
+chain (`0x146BF600`..`0x146BF760`) with a 4096-byte block-copy read shim so
+XBL's `sub_1402A000`/`sub_1403C4D4` can read ABL flash blocks. Currently
+`sub_1403C258` still rejects the synthetic descriptor; a real factory `cdt`
+dump is needed to populate the exact config node structure.

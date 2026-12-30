@@ -1,9 +1,9 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..bcdcd27
+index 0000000..adde131
 --- /dev/null
 +++ b/hw/arm/msm8998.c
-@@ -0,0 +1,833 @@
+@@ -0,0 +1,896 @@
 +/*
 + * Qualcomm MSM8998 / APQ8098 (Meta Quest 1) machine with HLE PBL.
 + *
@@ -83,6 +83,7 @@ index 0000000..bcdcd27
 +    char *abl_pe;
 +    bool fastboot_harness;
 +    bool pbl_handoff;
++    char *abl_flash;
 +    char *fb_chardev;
 +} MSM8998State;
 +
@@ -522,6 +523,50 @@ index 0000000..bcdcd27
 +    }
 +
 +    if (s->pbl_handoff) {
++        /* HLE PBL synthetic flash descriptor chain for XBL's boot_elf_loader:
++         * FD 0x146BF600 -> S1 0x146BF680 (base block 0), S2 0x146BF6C0 ->
++         * config node 0x146BF700 (magic 0x0D00CAFE) -> vtable 0x146BF740
++         * -> block-copy read shim at 0x146BF760 backed by ABL flash image. */
++        uint64_t fd[12] = {0};
++        fd[0] = 1;              /* +0 device initialised (sub_1403C230) */
++        fd[2] = 0x146BF680ULL;  /* +16 */
++        fd[3] = 0x00010000ULL;  /* +24 max block index */
++        fd[4] = 0x146BF6C0ULL;  /* +32 */
++        fd[5] = 1;              /* +40 non-zero (sub_1403C258) */
++        cpu_physical_memory_write(0x146BF600ULL, fd, sizeof(fd));
++        uint64_t s1[12] = {0};  /* +68 (= +8 dword) = 0 base block */
++        s1[10] = 1;             /* +80 non-zero (sub_1403C258) */
++        cpu_physical_memory_write(0x146BF680ULL, s1, sizeof(s1));
++        uint64_t s2[6] = {0};
++        s2[4] = 0x146BF700ULL;  /* +32 */
++        cpu_physical_memory_write(0x146BF6C0ULL, s2, sizeof(s2));
++        uint64_t cn[8] = {0};
++        cn[1] = 0x146BF740ULL;  /* +8 vtable */
++        cn[5] = 0x0D00CAFEULL;  /* +40 magic */
++        cpu_physical_memory_write(0x146BF700ULL, cn, sizeof(cn));
++        uint64_t vt[4] = {0};
++        vt[2] = 0x146BF760ULL;  /* +16 read handler */
++        cpu_physical_memory_write(0x146BF740ULL, vt, sizeof(vt));
++        static const uint32_t flash_read[] = {
++            0xD374CC45, 0xD374CC86, 0xD2900007, 0xF2A10BE7,
++            0x8B0500E5, 0xB40000A6, 0x384014A8, 0x38001468,
++            0xD10004C6, 0x17FFFFFC, 0x52800000, 0xD65F03C0,
++        };
++        cpu_physical_memory_write(0x146BF760ULL, flash_read, sizeof(flash_read));
++        if (s->abl_flash) {
++            FILE *fp = fopen(s->abl_flash, "rb");
++            if (fp) {
++                fseek(fp, 0, SEEK_END); long sz = ftell(fp); fseek(fp, 0, SEEK_SET);
++                uint8_t *buf = g_malloc(sz);
++                if (fread(buf, 1, sz, fp) == (size_t)sz) {
++                    cpu_physical_memory_write(0x85F80000ULL, buf, sz);
++                    fprintf(stderr, "msm8998: HLE PBL loaded ABL flash image (%ld B) @0x85F80000\n", sz);
++                }
++                g_free(buf); fclose(fp);
++            }
++        }
++    }
++    if (s->pbl_handoff) {
 +        /* HLE PBL shared data struct at 0x146BF000 (IMEM) consumed by
 +         * sbl1_main: +24/+72 = flash dev info ptr, +32 = flash type,
 +         * +80 = boot info blob ptr. */
@@ -691,7 +736,11 @@ index 0000000..bcdcd27
 +            if (s->pbl_handoff) {
 +                /* HLE SDCC hotplug query: PBL flash backing is synthetic,
 +                 * so return slot 1 directly instead of walking the factory CDT. */
-+                static const uint32_t slot1[] = { 0x52800040, 0xD65F03C0 };
++                static const uint32_t slot1[] = {
++                    0xD28AA309, 0xF2A28D69, 0xD29EC00A, 0xF2A28D6A,
++                    0xF900012A, 0xD28AA489, 0xF2A28D69, 0xD282000A,
++                    0xB900012A, 0x52800020, 0xD65F03C0,
++                };
 +                p = rom_ptr(0x14029D90ULL, sizeof(slot1));
 +                if (p) memcpy(p, slot1, sizeof(slot1));
 +                /* Expand XBL's L2/L3 page-table pools for the HLE PBL
@@ -770,6 +819,17 @@ index 0000000..bcdcd27
 +    m->pbl_handoff = value;
 +}
 +
++static char *msm8998_get_abl_flash(Object *obj, Error **errp)
++{
++    return MSM8998_MACHINE(obj)->abl_flash;
++}
++static void msm8998_set_abl_flash(Object *obj, const char *value, Error **errp)
++{
++    MSM8998State *m = MSM8998_MACHINE(obj);
++    g_free(m->abl_flash);
++    m->abl_flash = g_strdup(value);
++}
++
 +static char *msm8998_get_fb_chardev(Object *obj, Error **errp)
 +{
 +    return MSM8998_MACHINE(obj)->fb_chardev;
@@ -816,6 +876,9 @@ index 0000000..bcdcd27
 +    object_class_property_add_bool(oc, "pbl-handoff",
 +                                   msm8998_get_pbl_handoff,
 +                                   msm8998_set_pbl_handoff);
++    object_class_property_add_str(oc, "abl-flash",
++                                  msm8998_get_abl_flash,
++                                  msm8998_set_abl_flash);
 +    object_class_property_add_str(oc, "fb-chardev",
 +                                  msm8998_get_fb_chardev,
 +                                  msm8998_set_fb_chardev);
