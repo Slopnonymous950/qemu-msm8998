@@ -477,10 +477,9 @@ static void msm8998_cpu_reset(void *opaque)
             /* Runtime addresses = IDA - 0xB8 (ELF64 wrapper bias). */
             cpu_physical_memory_write(0x9FA57FBCULL, &dbg0, 1);  /* PcdDebugPropertyMask */
             cpu_physical_memory_write(0x9FA57FC0ULL, &dbg1, 4);  /* PcdDebugPrintErrorLevel */
-            /* Deterministic zero stack canary: ABL's StackGuardChkSetup gets
-             * 0x9FA96880 from HLE EFI protocol, leaving stack-saved canary=0. */
-            uint64_t canary = 0;
-            cpu_physical_memory_write(0x9FA7E310ULL, &canary, 8);
+            /* ABL initialises its canary to 0xC0C0C0C0 in _ModuleEntryPoint;
+             * StackGuardChkSetup would replace it with a value from the HLE
+             * EFI protocol, so make StackGuardChkSetup a no-op. */
             static const uint32_t sgc_ret[] = { 0x52800000, 0xD65F03C0 };
             cpu_physical_memory_write(0x9FA08810ULL, sgc_ret, sizeof(sgc_ret));
             /* CpuDeadLoop at runtime address (IDA 0x9FA089C8 - 0xB8):
@@ -498,6 +497,9 @@ static void msm8998_cpu_reset(void *opaque)
             cpu_physical_memory_write(0x9FFF9800ULL, pool_stub, sizeof(pool_stub));
             uint32_t pool_jmp = 0x14000000 | (((0x9FFF9800ULL - 0x9FA04CA4ULL) >> 2) & 0x3FFFFFF);
             cpu_physical_memory_write(0x9FA04CA4ULL, &pool_jmp, 4);
+            /* HLE internal pool-free (sub_9FA04E48 at runtime 0x9FA04D90) */
+            static const uint32_t free_noop[] = { 0x52800000, 0xD65F03C0 };
+            cpu_physical_memory_write(0x9FA04D90ULL, free_noop, sizeof(free_noop));
         }
         /* HLE CreateEvent / CreateEventEx: write valid event handle to *X4 */
         static const uint32_t ev_stub[] = {

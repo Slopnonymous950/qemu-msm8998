@@ -274,3 +274,19 @@ dump is needed to populate the exact config node structure.
   Remaining harness loop is between ABL's internal pool allocator
   (`sub_9FA04D5C`) and `DebugPrint` canary checks; `Qcom_QueueUsbReceive` /
   `getvar:unlocked` still to be reached.
+
+### Canary / pool HLE (corrected runtime addresses)
+
+- ABL sets default stack canary `0xC0C0C0C0` in `_ModuleEntryPoint`
+  (IDA `0x9FA016EC`, runtime `0x9FA015F0`). `Qcom_StackGuardChkSetup`
+  (runtime `0x9FA08810`) would overwrite it with a value from HLE EFI protocol;
+  stubbing StackGuardChkSetup lets all original canary checks pass with
+  `0xC0C0C0C0`.
+- HLE internal pool allocator (`sub_9FA04D5C` -> `0x9FFF9800` bump stub),
+  no-op pool-free (`sub_9FA04D90`), and CpuDeadLoop skip
+  (`B 0x9FA08918` at `0x9FA08910`) keep ABL running with 4 exceptions.
+- Current harness loop: `Qcom_FastbootInitialize` publishes variables using
+  uninitialised partition entries (`dword_9FA8029C`), passing random-size
+  values (e.g. `0xdefd2c1e2e0ef000`) to AllocatePoolCopy. Populating ABL's
+  BlockIo/GPT partition DB from the dumped UFS GPTs (`gpt0..5.img`) is the
+  next step toward `Qcom_QueueUsbReceive`.
