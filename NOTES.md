@@ -175,3 +175,21 @@ IDA names/types applied to `/workspace/research/quest1_tz/xbl.img.i64`:
   ABL PCs. `pbl-handoff=on` still reaches `boot_elf_loader.c:1340`, where
   `sub_14029D90` needs the CDT (config data table) populated from PBL flash
   (`unk_140835C0` / `dword_140835B0`) before SDCC hotplug slot 1 can be found.
+
+### CDT / flash backing findings
+
+- HTTP range requests on v50 OTA `q1_49845030443200410.zip` (`payload.bin`
+  stored at zip offset 1148, `CrAU` v2 manifest 75,230 B at +24) show the
+  partition list: `abl, boot, cmnlib, cmnlib64, devcfg, hyp, keymaster,
+  modem, ovrtz, pmic, rpm, system, tz, xbl`. **No `cdt` partition exists in
+  the OTA** — the SDCC/CDT hotplug data is factory-programmed per device.
+- `xbl.img` does contain XBL's built-in config database (`0x0D00CAFE` magic)
+  at VA `0x14071F98..0x140720C0`; `sub_1403C008` / `sub_1403D4B0` populate
+  `unk_140835C0` with 6 config-source entries (`/dev/v/sdc1..c4`, `/dev/v/fs1`,
+  `/dev/v/dll.ull`) but none carries the SDCC hotplug slot type 3..5.
+- `pbl-handoff=on` HLE stub at `sub_14029D90` returns SDCC slot 1 directly.
+  XBL then advances past `boot_elf_loader.c:1340` to
+  `boot_flash_target.c:1352` (`sub_1402B618` ELF-header read, status
+  `0x1000034`), where the real PBL flash image backend is needed.
+- The genuine flash ABL ELF image is `abl_16476800119700000.img` (274,432 B,
+  ELF32 ARM64 header, entry `0x9FA00000`, matching our decrypted PE version).

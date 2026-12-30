@@ -285,6 +285,7 @@ static bool msm8998_smc_hook(CPUARMState *env)
         env->xregs[1] = 1;
         break;
     case 0x82000310: /* PblGetFeatureFlag: 0 = feature absent */
+        break;
     default:
         break;
     }
@@ -682,6 +683,11 @@ static void msm8998_init(MachineState *machine)
             tramp[6] = 0xD2800000 | (((target >> 0) & 0xFFFF) << 5) | 16;
             tramp[7] = 0xF2A00000 | (((target >> 16) & 0xFFFF) << 5) | 16;
             if (s->pbl_handoff) {
+                /* HLE SDCC hotplug query: PBL flash backing is synthetic,
+                 * so return slot 1 directly instead of walking the factory CDT. */
+                static const uint32_t slot1[] = { 0x52800040, 0xD65F03C0 };
+                p = rom_ptr(0x14029D90ULL, sizeof(slot1));
+                if (p) memcpy(p, slot1, sizeof(slot1));
                 /* Expand XBL's L2/L3 page-table pools for the HLE PBL
                  * identity map (boot_page_table.c pool counters). */
                 uint32_t pool_counts[2] = { 64, 256 };
