@@ -93,9 +93,16 @@ AArch64 `B` target = **address of the branch instruction** + `sign_extend(imm26 
 
 ## Current state
 
-XBL executes into `sbl1_main`, hands off to ABL, and 73–105 distinct ABL PCs
-execute (EDK2 constructors / init) with zero ABL Data Aborts. ABL currently
-dead-loops in `sub_9FA08994` after `sub_9FA26F88` returns
-`EFI_NOT_FOUND (0x800000000000000E)`: the minimal HLE EFI_SYSTEM_TABLE lacks a
-full Boot Services table, HOB list and PCD database. Implement those (and the
-`USB30_PRIM` TCP gadget) to reach fastboot.
+XBL executes into `sbl1_main`, hands off to ABL, and 86 distinct ABL PCs
+execute (EDK2 constructors / init) with zero ABL Data Aborts. HLE PBL supplies
+a minimal `EFI_SYSTEM_TABLE` at `0x9FFF8000` with `+8=0xFFFFFFFF`,
+`+88=gRT`, `+96=gBS`, `+0x68=1` (NumberOfTableEntries),
+`+0x70=0x9FFF8100` (ConfigurationTable with VendorGuid
+`bc980032dbdf502485193fd307f1854a` and VendorTable `0x9FFF8200`
+containing a minimal `EFI_HOB_HANDOFF_INFO_TABLE`).
+
+With the config table present, `sub_9FA26F88` finds the GUID (no longer
+`EFI_NOT_FOUND`), but ABL then dead-loops in `sub_9FA08994` from
+`sub_9FA05094`/`0x9FA051BC` (stack-canary / debug-assert path). Reaching
+fastboot requires the real XBL→ABL HOB list and PCD database produced by
+XBL's SBL1-to-ABL handoff, plus the `USB30_PRIM` TCP gadget.

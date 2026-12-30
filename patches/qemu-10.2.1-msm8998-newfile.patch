@@ -1,9 +1,9 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..9bc6f65
+index 0000000..41f8695
 --- /dev/null
 +++ b/hw/arm/msm8998.c
-@@ -0,0 +1,401 @@
+@@ -0,0 +1,427 @@
 +/*
 + * Qualcomm MSM8998 / APQ8098 (Meta Quest 1) machine with HLE PBL.
 + *
@@ -197,6 +197,32 @@ index 0000000..9bc6f65
 +        uint64_t rt = 0x9FFF8A00ULL, bs = 0x9FFF8B00ULL;
 +        cpu_physical_memory_write(0x9FFF8058ULL, &rt, 8);
 +        cpu_physical_memory_write(0x9FFF8060ULL, &bs, 8);
++        /* HLE EFI ConfigurationTable + HOB list:
++         * gST + 0x68 = NumberOfTableEntries = 1
++         * gST + 0x70 = ConfigurationTable = 0x9FFF8100
++         * entry: VendorGuid = 16 bytes from ABL's expected GUID, VendorTable = 0x9FFF8200 */
++        uint64_t nentries = 1;
++        uint64_t cfg = 0x9FFF8100ULL;
++        uint64_t hob = 0x9FFF8200ULL;
++        cpu_physical_memory_write(0x9FFF8068ULL, &nentries, 8);
++        cpu_physical_memory_write(0x9FFF8070ULL, &cfg, 8);
++        static const uint8_t hob_guid[16] = {
++            0xbc,0x98,0x00,0x32,0xdb,0xdf,0x50,0x24,
++            0x85,0x19,0x3f,0xd3,0x07,0xf1,0x85,0x4a
++        };
++        cpu_physical_memory_write(0x9FFF8100ULL, hob_guid, 16);
++        cpu_physical_memory_write(0x9FFF8110ULL, &hob, 8);
++        /* Minimal EFI_HOB_HANDOFF_INFO_TABLE at 0x9FFF8200:
++         * Header { UINT16 HobType=0x0001 (EFI_HOB_TYPE_HANDOFF),
++         *          UINT16 HobLength=0x38, UINT32 Reserved=0 },
++         * Version=1, BootMode=0 (EFI_BOOT_MODE), plus zeroed fields. */
++        uint8_t hob_handoff[0x38] = {0};
++        hob_handoff[0] = 0x01; hob_handoff[1] = 0x00; /* HobType = HANDOFF */
++        hob_handoff[2] = 0x38; hob_handoff[3] = 0x00; /* HobLength = 56 */
++        hob_handoff[8] = 0x01; hob_handoff[9] = 0x00; /* Version = 1 */
++        cpu_physical_memory_write(0x9FFF8200ULL, hob_handoff, sizeof(hob_handoff));
++
++
 +    }
 +
 +    cpu_set_pc(cs, s->entry);
