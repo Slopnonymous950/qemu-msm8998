@@ -73,6 +73,7 @@ typedef struct MSM8998State {
     QEMUTimer *timer;
     uint64_t entry;
     char *abl_pe;
+    bool fastboot_harness;
 } MSM8998State;
 
 /* -------------------------------------------------------------------------
@@ -289,6 +290,11 @@ static void msm8998_cpu_reset(void *opaque)
             0xF900010A, 0x52800000, 0xD65F03C0,
         };
         cpu_physical_memory_write(0x9FFF9300ULL, alloc_pages, sizeof(alloc_pages));
+        uint64_t rxbuf = 0xA0100000ULL, txbuf = 0xA0200000ULL;
+        cpu_physical_memory_write(0x9FA8F780ULL, &rxbuf, 8);
+        cpu_physical_memory_write(0x9FA8F788ULL, &txbuf, 8);
+        uint64_t proto = 0x9FA8F400ULL;
+        cpu_physical_memory_write(0x9FA8F778ULL, &proto, 8);
         uint64_t bump = 0xA0000000ULL, alloc_fn = 0x9FFF9300ULL;
         cpu_physical_memory_write(0x9FFFB000ULL, &bump, 8);
         cpu_physical_memory_write(0x9FFF8B40ULL, &alloc_fn, 8);  /* gBS+0x40 (ABL allocator) */
@@ -427,20 +433,26 @@ static void msm8998_init(MachineState *machine)
             /* True PE32 entry: 0x9FA010B8 (_ModuleEntryPoint), with
              * X0 = 0x9FA000B8 (FV/PE base), X1 = 0x9A000 (PE size),
              * and SP_EL3 = 0x9FFF0000 (EDK2 stack). */
+            uint64_t x0 = s->fastboot_harness ? 0x9FA8F000ULL : 0x9FA000B8ULL;
+            uint64_t target = s->fastboot_harness ? 0x9FA30250ULL : 0x9FA010B8ULL;
             static const uint32_t trampoline[] = {
                 0xD2800000 | (((0x9FFF0000ULL >> 0) & 0xFFFF) << 5) | 27, /* X27 = stack/HIH */
                 0xF2A00000 | (((0x9FFF0000ULL >> 16) & 0xFFFF) << 5) | 27,
-                0xD2800000 | (((0x9FFF8000ULL >> 0) & 0xFFFF) << 5) | 1,   /* X1 = ctx ptr */
+                0, 0,  /* MOVZ/MOVK X0 (patched below) */
+                0xD2800000 | (((0x9FFF8000ULL >> 0) & 0xFFFF) << 5) | 1,   /* X1 = SysTable */
                 0xF2A00000 | (((0x9FFF8000ULL >> 16) & 0xFFFF) << 5) | 1,
-                0xD2800000 | (((0x9FA000B8ULL >> 0) & 0xFFFF) << 5) | 0,  /* X0 = FV base */
-                0xF2A00000 | (((0x9FA000B8ULL >> 16) & 0xFFFF) << 5) | 0,
-                0xD2800000 | (((0x9FA010B8ULL >> 0) & 0xFFFF) << 5) | 16, /* X16 = PE entry */
-                0xF2A00000 | (((0x9FA010B8ULL >> 16) & 0xFFFF) << 5) | 16,
+                0, 0,  /* MOVZ/MOVK X16 (patched below) */
                 0xD61F0200,  /* BR X16 */
             };
+            uint32_t tramp[9];
+            memcpy(tramp, trampoline, sizeof(tramp));
+            tramp[2] = 0xD2800000 | (((x0 >> 0) & 0xFFFF) << 5) | 0;
+            tramp[3] = 0xF2A00000 | (((x0 >> 16) & 0xFFFF) << 5) | 0;
+            tramp[6] = 0xD2800000 | (((target >> 0) & 0xFFFF) << 5) | 16;
+            tramp[7] = 0xF2A00000 | (((target >> 16) & 0xFFFF) << 5) | 16;
             uint32_t jmp = 0x14000000 | (((0x140204B0ULL - (0x14026cb8ULL)) >> 2) & 0x3FFFFFF);
-            p = rom_ptr(0x140204B0ULL, sizeof(trampoline));
-            if (p) memcpy(p, trampoline, sizeof(trampoline));
+            p = rom_ptr(0x140204B0ULL, sizeof(tramp));
+            if (p) memcpy(p, tramp, sizeof(tramp));
             p = rom_ptr(0x14026cb8ULL, 4);
             if (p) memcpy(p, &jmp, 4);
             /* HLE PBL shared data struct at 0x146bf000 (0xA8 bytes) consumed
@@ -503,6 +515,15 @@ static void msm8998_set_abl_pe(Object *obj, const char *value, Error **errp)
     s->abl_pe = g_strdup(value);
 }
 
+static bool msm8998_get_fb_harness(Object *obj, Error **errp)
+{
+    return MSM8998_MACHINE(obj)->fastboot_harness;
+}
+static void msm8998_set_fb_harness(Object *obj, bool value, Error **errp)
+{
+    MSM8998_MACHINE(obj)->fastboot_harness = value;
+}
+
 static void msm8998_class_init(ObjectClass *oc, const void *data)
 {
     MachineClass *mc = MACHINE_CLASS(oc);
@@ -512,6 +533,9 @@ static void msm8998_class_init(ObjectClass *oc, const void *data)
     object_class_property_add_str(oc, "abl-pe",
                                   msm8998_get_abl_pe,
                                   msm8998_set_abl_pe);
+    object_class_property_add_bool(oc, "fastboot-harness",
+                                   msm8998_get_fb_harness,
+                                   msm8998_set_fb_harness);
     mc->default_cpu_type = ARM_CPU_TYPE_NAME("cortex-a53");
     mc->max_cpus = 1;
 }

@@ -45,6 +45,11 @@ build/qemu-system-aarch64 -M msm8998,abl-pe=/path/to/abl_pe.bin \
   -d int,unimp,cpu -D boot.log -no-reboot
 ```
 
+Optional `-M msm8998,fastboot-harness=on` hands off directly to ABL's
+`Qcom_FastbootInitialize` (0x9FA30250) with pre-initialised fastboot globals,
+bypassing EDK2 DXE init; default (`off`) enters `_ModuleEntryPoint`
+(0x9FA010B8) and runs 469 distinct ABL PCs.
+
 `xbl.img` is the real XBL ELF64; `abl-pe.bin` is the decrypted LinuxLoader PE32
 (standard `MZ` header). Do not pass the encrypted `_elf64.bin` / `_fv.bin` ABL
 images — those start with a Qualcomm encrypted-blob header.
