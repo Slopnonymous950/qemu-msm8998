@@ -225,8 +225,17 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FFF8200ULL, hob_handoff, sizeof(hob_handoff));
         /* EFI_HOB_END_OF_HOB_LIST terminator at 0x9FFF8238 (HobType=0x000F,
          * HobLength=0x08) so HobLib iteration terminates cleanly. */
+        /* EFI_HOB_GUID_TYPE at 0x9FFF8238: GUID be3868dc... (ABL's DXE
+         * services / config lookup at 0x9FA274DC), Header 0x1C + 4B data */
+        static const uint8_t guid_hob[0x20] = {
+            0xDC,0x68,0x38,0xBE, 0x7A,0xD3,0x2C,0xEA,
+            0x5F,0xD0,0xA1,0x4B, 0x8E,0x08,0x3F,0x48,
+            0x05,0x00,0x1C,0x00, 0x00,0x00,0x00,0x00,
+            0x01,0x00,0x00,0x00, 0x00,0x00,0x00,0x00
+        };
+        cpu_physical_memory_write(0x9FFF8238ULL, guid_hob, sizeof(guid_hob));
         static const uint8_t hob_end[8] = { 0x0F, 0x00, 0x08, 0x00 };
-        cpu_physical_memory_write(0x9FFF8238ULL, hob_end, sizeof(hob_end));
+        cpu_physical_memory_write(0x9FFF8258ULL, hob_end, sizeof(hob_end));
 
         /* HLE EFI_BOOT_SERVICES at 0x9FFF8B00 and EFI_RUNTIME_SERVICES at
          * 0x9FFF8A00: fill function slots with stubs. */
@@ -260,6 +269,13 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FA27084ULL, canary_ok, sizeof(canary_ok));
         cpu_physical_memory_write(0x9FA270A4ULL, canary_ok, sizeof(canary_ok));
         cpu_physical_memory_write(0x9FA36370ULL, canary_ok, sizeof(canary_ok));
+        /* HLE ABL: turn CpuDeadLoop (sub_9FA08994) into a no-op return so
+         * debug assertions in the minimal DXE environment don't halt boot. */
+        static const uint32_t deadloop_ret[] = { 0x52800000, 0xD65F03C0 };
+        cpu_physical_memory_write(0x9FA08994ULL, deadloop_ret, sizeof(deadloop_ret));
+        /* PCD PcdDebugPropertyMask (byte_9FA57FD4): 0 disables fatal debug
+         * assertions in this HLE environment. */
+
 
 
 
