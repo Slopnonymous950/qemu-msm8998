@@ -101,8 +101,15 @@ a minimal `EFI_SYSTEM_TABLE` at `0x9FFF8000` with `+8=0xFFFFFFFF`,
 `bc980032dbdf502485193fd307f1854a` and VendorTable `0x9FFF8200`
 containing a minimal `EFI_HOB_HANDOFF_INFO_TABLE`).
 
-With the config table present, `sub_9FA26F88` finds the GUID (no longer
-`EFI_NOT_FOUND`), but ABL then dead-loops in `sub_9FA08994` from
-`sub_9FA05094`/`0x9FA051BC` (stack-canary / debug-assert path). Reaching
-fastboot requires the real XBL→ABL HOB list and PCD database produced by
-XBL's SBL1-to-ABL handoff, plus the `USB30_PRIM` TCP gadget.
+HLE PBL additionally supplies stub `EFI_BOOT_SERVICES` (`0x9FFF8B00`) and
+`EFI_RUNTIME_SERVICES` (`0x9FFF8A00`) tables, a `GetVariable` stub returning
+`EFI_NOT_FOUND` (`0x9FFF9000`), and bypasses ABL's stack-canary checks that
+fail under the minimal EFI handoff.
+
+With these, `sub_9FA26F88` finds the GUID (no longer `EFI_NOT_FOUND`) and
+**348 distinct ABL PCs execute** (EDK2 DXE init, timer/PCD/config-table
+constructors) with zero ABL Data Aborts. ABL currently stalls in `sub_9FA36014`
+/`sub_9FA35F80` because its timer probe reads a value from the HLE Boot
+Services table that is later used as a function pointer. Reaching fastboot
+requires a faithful Boot Services / PCD implementation (not a uniform stub)
+plus the `USB30_PRIM` TCP gadget.

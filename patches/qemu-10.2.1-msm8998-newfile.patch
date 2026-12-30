@@ -1,9 +1,9 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..41f8695
+index 0000000..6a64a0b
 --- /dev/null
 +++ b/hw/arm/msm8998.c
-@@ -0,0 +1,427 @@
+@@ -0,0 +1,459 @@
 +/*
 + * Qualcomm MSM8998 / APQ8098 (Meta Quest 1) machine with HLE PBL.
 + *
@@ -221,6 +221,38 @@ index 0000000..41f8695
 +        hob_handoff[2] = 0x38; hob_handoff[3] = 0x00; /* HobLength = 56 */
 +        hob_handoff[8] = 0x01; hob_handoff[9] = 0x00; /* Version = 1 */
 +        cpu_physical_memory_write(0x9FFF8200ULL, hob_handoff, sizeof(hob_handoff));
++        /* HLE EFI_BOOT_SERVICES at 0x9FFF8B00 and EFI_RUNTIME_SERVICES at
++         * 0x9FFF8A00: fill function slots with stubs. */
++        static const uint32_t bs_stub[] = { 0x52800000, 0xD65F03C0 };
++        cpu_physical_memory_write(0x9FFF9100ULL, bs_stub, sizeof(bs_stub));
++        uint64_t fn = 0x9FFF9100ULL;
++        for (int off = 0x18; off < 0x300; off += 8)
++            cpu_physical_memory_write(0x9FFF8B00ULL + off, &fn, 8);
++        /* GetVariable (gBS+40) returns EFI_NOT_FOUND so ABL's timer probe
++         * sub_9FA35F80 does not dereference an uninitialised output pointer. */
++        static const uint32_t var_not_found[] = {
++            0xD280001C,  /* MOVZ X28,#0x000E */
++            0xF2C0001C,  /* MOVK X28,#0x8000,LSL#16 */
++            0xF2E0001C,  /* MOVK X28,#0x8000,LSL#32 */
++            0xF2FF801C,  /* MOVK X28,#0xFFFF,LSL#48 */
++            0xAA1C03E0,  /* MOV X0,X28 */
++            0xD65F03C0,  /* RET */
++        };
++        cpu_physical_memory_write(0x9FFF9000ULL, var_not_found, sizeof(var_not_found));
++        uint64_t get_var = 0x9FFF9000ULL;
++        cpu_physical_memory_write(0x9FFF8B28ULL, &get_var, 8);
++        for (int off = 0x00; off < 0x100; off += 8)
++            cpu_physical_memory_write(0x9FFF8A00ULL + off, &fn, 8);
++
++        /* HLE ABL environment: bypass stack-canary checks in the minimal
++         * EFI handoff (CMP X8,X8; RET -> ZF=1 so B.NE is not taken). */
++        static const uint32_t canary_ok[] = { 0xEB08011F, 0xD65F03C0 };
++        cpu_physical_memory_write(0x9FA051C0ULL, canary_ok, sizeof(canary_ok));
++        cpu_physical_memory_write(0x9FA27070ULL, canary_ok, sizeof(canary_ok));
++        cpu_physical_memory_write(0x9FA27084ULL, canary_ok, sizeof(canary_ok));
++        cpu_physical_memory_write(0x9FA270A4ULL, canary_ok, sizeof(canary_ok));
++        cpu_physical_memory_write(0x9FA36370ULL, canary_ok, sizeof(canary_ok));
++
 +
 +
 +    }
