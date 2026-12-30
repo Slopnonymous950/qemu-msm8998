@@ -8,12 +8,21 @@ research.
 ## Status
 
 - HLE PBL loads XBL at its linked VAs and executes `sbl1_main`.
-- HLE PBL loads a decrypted ABL LinuxLoader PE at `0x9FA000B8` and hands off to
-  its EDK2 `_ModuleEntryPoint` at `0x9FA010B8`.
-- 73–105 distinct ABL PCs execute (EDK2 constructors / init). ABL currently
-  terminates in its DXE-core `EFI_NOT_FOUND` dead loop because the minimal HLE
-  EFI_SYSTEM_TABLE does not yet provide a full HOB list / Boot Services / PCD
-  database. Full fastboot is the next milestone.
+- HLE PBL loads a decrypted ABL LinuxLoader PE32 at its true linked base
+  `0x9FA00000` and applies PE32+ `DIR64` base relocations (`ImageBase = 0`).
+  Note: IDA addresses for the ABL ELF64-wrapper DB are `runtime + 0xB8`.
+- Default mode enters EDK2 `_ModuleEntryPoint` (`0x9FA01000`) and executes
+  328 distinct ABL PCs with 4 exceptions; `fastboot-harness=on` enters
+  `Qcom_FastbootUsbDeviceStart` (`0x9FA2E8A8`) and executes 322 distinct ABL
+  PCs with 4 exceptions.
+- HLE EFI tables provide Boot/Runtime Services, GetMemoryMap, EFI variable
+  stubs, canary (`0xC0C0C0C0`), pool allocator, and a USB30_PRIM TCP gadget.
+  Full DXE BlockIo/GPT/partition-variable state is still needed for ABL to
+  enter `Qcom_QueueUsbReceive` and answer `getvar:unlocked`.
+- `-M msm8998,pbl-handoff=on` exercises XBL's native SBL1-to-ABL load path:
+  XBL reads the ABL flash image and issues PBL auth SMCs `0x82000210..212`,
+  then requires PBL's runtime-synthesised config database (no partition in
+  flash contains it) to clear `boot_elf_loader.c:545`.
 
 ## Contents
 
@@ -51,9 +60,12 @@ USB30_PRIM TCP gadget: pass `-M msm8998,fb-chardev=fb` together with
 to the host, `+0x0C` reports ready. `scripts/fb_tcp.py` is a minimal client.
 
 Optional `-M msm8998,fastboot-harness=on` hands off directly to ABL's
-`Qcom_FastbootInitialize` (0x9FA30250) with pre-initialised fastboot globals,
-bypassing EDK2 DXE init; default (`off`) enters `_ModuleEntryPoint`
-(0x9FA010B8) and runs 469 distinct ABL PCs.
+`Qcom_FastbootUsbDeviceStart` (`0x9FA2E8A8`), which calls
+`Qcom_FastbootInitialize` and then enters `Qcom_QueueUsbReceive`; default
+(`off`) enters `_ModuleEntryPoint` (`0x9FA01000`).
+
+Optional `-M msm8998,pbl-handoff=on,abl-flash=<abl ELF image>` enables the HLE
+PBL SMC hook and XBL's native flash/ELF load path (see `NOTES.md`).
 
 `xbl.img` is the real XBL ELF64; `abl-pe.bin` is the decrypted LinuxLoader PE32
 (standard `MZ` header). Do not pass the encrypted `_elf64.bin` / `_fv.bin` ABL
