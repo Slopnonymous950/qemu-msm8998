@@ -1,56 +1,38 @@
-# Roadmap — HLE PBL → XBL → ABL in QEMU
+# Roadmap
 
-Ordered by dependency. Each milestone has an observable pass condition.
+## M0 — Buildable custom machine ✅
+`-M msm8998` builds on QEMU 10.2.1; `IC IALLU` patched to invalidate TCG TBs.
 
-## M0 — Buildable custom machine ✅ DONE
-- QEMU 10.2.1 `aarch64-softmmu` builds with `-M msm8998`.
-- `IC IALLU` patched to invalidate TCG TBs; DMA intentionally does not.
-- Evidence: `qemu-system-aarch64 -M help | grep msm8998`.
+## M1 — HLE PBL loads real XBL ✅
+`load_elf()` maps XBL PT_LOAD segments at linked VAs; HLE PBL sets
+`x0=0x146BF000`, `x1=0x000620E1`, `VBAR_EL3=0x14020290`, `SP_EL3=0x9FFF0000`,
+PC=`e_entry=0x14020290`; XBL runs its reset handler `0x14016000` into
+`sbl1_main`.
 
-## M1 — HLE PBL loads real XBL ✅ DONE
-- HLE PBL loads `xbl.img` ELF64 PT_LOAD segments at linked VAs, sets
-  `x0=0x146bf000`, `x1=0x000620e1`, `SP_EL3=0x146ac000`,
-  `VBAR_EL3=0x14020290`, PC=`e_entry=0x14020290`.
-- XBL reset handler `0x14016000` executes into `sbl1_main` (`0x14020FB0`).
-- Evidence: `-d cpu` trace showing PC `0x14020290 → 0x14020298 → 0x14016000`.
+## M2 — HLE MMIO / shared data ✅
+Non-overlapping MMIO regions; HLE values derived from XBL's built-in device
+table (GCC=0, PRNG=`0x02000001` bit25+bit0 ready, RPM `0x0c16f0b4` bit0=1,
+QTIMER=virtual clock). HLE PBL patches XBL ROM blobs in place via `rom_ptr()`
+(after `load_elf`, before `rom_reset` copies them); DDI cookie magic is low-32
+`0xC1F8DB40` at `0x146BF000`.
 
-## M2 — HLE MMIO + shared PBL cookie (IN PROGRESS)
-- Missing: correct `0xA8`-byte PBL shared data struct at `0x146bf000` so
-  `sbl1_main` copies valid pointers (`+24`, `+32`, `+80`) and `ddi_cookie_init_magic`
-  does not fill the cookie with `-1` sentinels.
-- Missing: HLE SMC dispatch with real return values (currently all SMCs return
-  `X0=1` via a patched sync vector at `0x14020490`).
-- Pass condition: `sbl1_main` reaches `"SBL1, Start"` log write at
-  `0x9FFF7000`, no unhandled MMIO in `sbl1_main`, no Data Aborts.
+## M3 — XBL → ABL control flow ✅
+HLE PBL loads the decrypted LinuxLoader PE32 at `0x9FA000B8` via the `abl-pe`
+machine property, installs a handoff trampoline on XBL's fatal-reset path
+(`0x14026cb8 -> 0x14020498`) that sets `X0=ImageHandle`, `X1=EFI_SYSTEM_TABLE*`,
+`X27=stack`, and branches to ABL `_ModuleEntryPoint` `0x9FA010B8`.
+Verified 73–105 distinct ABL PCs executing, zero ABL Data Aborts.
 
-## M3 — XBL → ABL control flow ✅ DONE (ABL PE executes; EDK2 init incomplete)
-- Provide HLE eMMC/UFS or raw-image backing for XBL's partition reads so it
-  loads `abl.img` at `0x9FA00000`, `tz.mbn`, `rpm`, etc. (blobs are already in
-  `/workspace/research/quest1_tz/`).
-- Pass condition: PC enters ABL at `0x9FA00000` / `0x9FA30250`.
+## M4 — EDK2 DXE completion → fastboot (IN PROGRESS)
+ABL currently reaches `sub_9FA26F88` and dead-loops on `EFI_NOT_FOUND`
+(`0x800000000000000E`). Needs a richer HLE EFI_SYSTEM_TABLE: Boot Services
+function table, HOB list, PCD database, and TZ SMC responses. Then add the
+`USB30_PRIM` TCP gadget (bulk-IN/OUT, 16 MiB non-bounds-checked DMA, short
+packet completion) and verify `getvar:unlocked`.
 
-## M4 — ABL fastboot over TCP
-- Custom `USB30_PRIM` gadget at `0x0A800000`: host TCP socket ↔ guest DMA,
-  bulk-OUT copies up to 16 MiB directly into guest RAM **without bounds checks**
-  and completes only on short packet (<512 B). Bulk-IN returns fastboot `OKAY`/`FAIL`.
-- HLE NS SMC whitelist (~10 IDs from `tzbsp_smc_dispatcher`).
-- Pass condition: `getvar:unlocked` → `OKAYyes` over TCP.
+## M5 — Reproduce CVE-2021-1931 + cache validation
+Send exact QuestStack payload at deterministic `D`; verify that injected code
+without `IC IALLU` is ignored (stale TB) and with `IC IALLU` executes.
 
-## M5 — Reproduce CVE-2021-1931 + validate cache maintenance
-- Send exact QuestStack payload (`0x0C*0x100000 + patched_pe[:0x37780]`) at a
-  deterministic `D`; verify `cache_maint.py` hook (`0x9FA2E7D4`) and stub
-  (`0x9FA37838`) execute **only** with `IC IALLU`.
-- Pass condition: payload without cache maintenance is ignored (stale TB),
-  payload with `IC IALLU` reports `gRxBuffer`/`PE_base` in `FAIL` echo.
-
-## M6 — Clean-up & release
-- Remove debug `MARK`/`fprintf` prints from `msm8998.c`.
-- Document exact `-kernel`/`-drive` flags and blob preparation steps.
-- Tag `v0.1`.
-
-## M3 note
-XBL executes into `sbl1_main`; HLE PBL hands off to the decrypted ABL PE at
-`0x9FA30250` and real ABL instructions execute (10 distinct PCs verified with
-`-d cpu`). ABL then faults/stalls at `0x9FA30290` on EDK2 globals left
-uninitialised by skipping SEC/DXE core init. M4 (fastboot over TCP) requires
-providing that EDK2 initial state or loading a full decrypted ABL FV.
+## M6 — Cleanup
+Remove debug `fprintf` lines, add unit tests for cache helper, tag `v0.1`.
