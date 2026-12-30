@@ -324,3 +324,13 @@ but XBL subsequently dereferences an unbalanced config-list node
 synthesis requires constructing matching acquire/release config nodes rather
 than suppressing the checks. Best verified `pbl-handoff=on` state: 61
 exceptions, 1 flash-read shim call (ABL ELF header read + auth SMCs).
+
+#### Refcount init sites (verified, reverted)
+
+- `sub_1403C008` zeroes `dword_140835B4` at `0x1403C01C` (`STR WZR,[X8]`).
+- `sub_1403D110` zeroes `dword_14085360` at `0x1403D12C` (`STR WZR,[X8]`).
+- Seeding both to `0x1000` at those sites advances `pbl-handoff=on` past
+  `boot_elf_loader.c:545` to `boot_sdcc_hotplug.c:552` (`sub_1402D860`), but
+  then XBL dereferences an unbalanced config-node callback (`BLR X8` with
+  `X8=1` at `0x1402978C`), producing an exception storm. Faithful synthesis
+  of the config-node callback linked list is required before these seeds help.
