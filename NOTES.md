@@ -245,3 +245,14 @@ dump is needed to populate the exact config node structure.
   board-info flags sourced from XBL's platform/HOB handoff; fixes to the
   remaining EFI variable/board-info protocol state are needed to enter the
   `Qcom_QueueUsbReceive` command loop and verify `getvar:unlocked`.
+
+### PE base relocation fix
+
+- ABL PE32+ (`q1_16476800119700000_linuxloader.pe`) has `ImageBase = 0` and
+  thousands of `IMAGE_REL_BASED_DIR64` entries in `.reloc`; QEMU now biases
+  every DIR64 slot by the load base `0x9FA000B8` right after section load.
+  Without this, internal pointer tables (GUIDs, strings, protocol lists) hold
+  unrelocated RVAs.
+- Remaining blocker to `Qcom_QueueUsbReceive`: `Qcom_DeviceInfoInit`
+  (`sub_9FA1C148`/`sub_9FA1C268`) Data Abort reading board-info flags from
+  PBL's runtime-synthesized platform data (no partition contains the CDT).

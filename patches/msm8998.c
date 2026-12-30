@@ -923,6 +923,37 @@ static void msm8998_init(MachineState *machine)
                         cpu_physical_memory_write(0x9FA000B8ULL + va, pe + ra, rsz);
                     sh += 40;
                 }
+                /* Apply PE32+ base relocations: ImageBase is 0, so every
+                 * DIR64 slot holds an RVA that must be biased by the load
+                 * base 0x9FA000B8. */
+                const uint64_t pe_base = 0x9FA000B8ULL;
+                uint8_t *sh2 = pe + pe_off + 24 + opt_sz;
+                for (int i = 0; i < nsec; i++) {
+                    uint32_t vsz = *(uint32_t *)(sh2 + 8);
+                    uint32_t ra  = *(uint32_t *)(sh2 + 20);
+                    uint32_t rsz = *(uint32_t *)(sh2 + 16);
+                    if (vsz == 0x2000 && rsz >= 8 && memcmp(sh2, ".reloc", 6) == 0) {
+                        uint32_t off = 0;
+                        while (off + 8 <= rsz) {
+                            uint32_t page = *(uint32_t *)(pe + ra + off);
+                            uint32_t blk  = *(uint32_t *)(pe + ra + off + 4);
+                            if (blk < 8 || off + blk > rsz) break;
+                            for (uint32_t j = 8; j + 2 <= blk; j += 2) {
+                                uint16_t e = *(uint16_t *)(pe + ra + off + j);
+                                if ((e >> 12) == 10) {  /* IMAGE_REL_BASED_DIR64 */
+                                    uint64_t addr = pe_base + page + (e & 0xFFF);
+                                    uint64_t val;
+                                    cpu_physical_memory_read(addr, &val, 8);
+                                    val += pe_base;
+                                    cpu_physical_memory_write(addr, &val, 8);
+                                }
+                            }
+                            off += blk;
+                        }
+                        break;
+                    }
+                    sh2 += 40;
+                }
                 fprintf(stderr, "msm8998: HLE PBL loaded plaintext ABL PE (%ld B) @0x9FA000B8\n", sz);
             }
             g_free(pe); fclose(fp);
