@@ -295,6 +295,22 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FA8F788ULL, &txbuf, 8);
         uint64_t proto = 0x9FA8F400ULL;
         cpu_physical_memory_write(0x9FA8F778ULL, &proto, 8);
+        /* HLE fastboot USB protocol table at 0x9FA8F400:
+         * +0x10 Send, +0x18 EventRegister, +0x20 AllocateTransferBuffer,
+         * +0x48 Start; all other slots return EFI_SUCCESS. */
+        static const uint32_t alloc_buf[] = {
+            0x90000008, 0x91400908, 0xF9400109, 0x913FFD2A,
+            0x9274CD49, 0xF9000029, 0x8B00012A, 0xF900010A,
+            0x52800000, 0xD65F03C0,
+        };
+        cpu_physical_memory_write(0x9FFF9500ULL, alloc_buf, sizeof(alloc_buf));
+        uint64_t stubs[0x60 / 8];
+        for (int i = 0; i < 0x60 / 8; i++) stubs[i] = 0x9FFF9100ULL;
+        stubs[0x10 / 8] = 0x9FFF9100ULL;  /* Send (placeholder) */
+        stubs[0x18 / 8] = 0x9FFF9100ULL;  /* EventRegister */
+        stubs[0x20 / 8] = 0x9FFF9500ULL;  /* AllocateTransferBuffer */
+        stubs[0x48 / 8] = 0x9FFF9100ULL;  /* Start */
+        cpu_physical_memory_write(0x9FA8F400ULL, stubs, sizeof(stubs));
         /* HLE EDK2 globals (normally set by UefiBootServicesTableLib ctor) */
         uint64_t image_h = 0x9FA000B8ULL, syst = 0x9FFF8000ULL;
         uint64_t boot_s = 0x9FFF8B00ULL, rt_s = 0x9FFF8A00ULL;
