@@ -217,3 +217,11 @@ dump is needed to populate the exact config node structure.
   flash image, calls PBL auth SMCs `0x82000212`, `0x82000210`, `0x82000211`
   (all return 0), and reaches `boot_elf_loader.c:545` error `0x72` in
   `sub_1403D1E0` (config-table refcount exhausted by the synthetic CDT).
+
+- HLE `UsbDeviceProtocol->Send(endpoint, len, buf)` (slot +0x10, stub at
+  0x9FFF9600) now streams bulk-IN bytes to the USB30_PRIM TCP gadget MMIO
+  0x0A800008, ready for ABL's fastboot responder. `scripts/fb_tcp.py` is
+  the host client.
+- UFS GPTs (`gpt0.img`..`gpt5.img`) parsed: LUN3 holds `cdt` (512 B, zero)
+  and `ddr` (128 KiB, type 9cc1a0206a28fa429ce7f64c3226a794). `ddr.img`
+  has not been dumped yet; it is the remaining candidate for PBL's config DB.

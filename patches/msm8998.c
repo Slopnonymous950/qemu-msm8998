@@ -444,7 +444,15 @@ static void msm8998_cpu_reset(void *opaque)
         cpu_physical_memory_write(0x9FFF9500ULL, alloc_buf, sizeof(alloc_buf));
         uint64_t stubs[0x60 / 8];
         for (int i = 0; i < 0x60 / 8; i++) stubs[i] = 0x9FFF9100ULL;
-        stubs[0x10 / 8] = 0x9FFF9100ULL;  /* Send (placeholder) */
+        /* HLE UsbDeviceProtocol->Send(endpoint, len, buf): stream bulk-IN
+         * bytes to the USB30_PRIM TCP gadget at MMIO 0x0A800008. */
+        static const uint32_t usb_send[] = {
+            0xB40000E1, 0xD2800108, 0xF2A15008, 0x38401449,
+            0x39000109, 0xF1000421, 0x54FFFFA1, 0x52800000,
+            0xD65F03C0,
+        };
+        cpu_physical_memory_write(0x9FFF9600ULL, usb_send, sizeof(usb_send));
+        stubs[0x10 / 8] = 0x9FFF9600ULL;  /* Send -> TCP gadget */
         stubs[0x18 / 8] = 0x9FFF9100ULL;  /* EventRegister */
         stubs[0x20 / 8] = 0x9FFF9500ULL;  /* AllocateTransferBuffer */
         stubs[0x48 / 8] = 0x9FFF9100ULL;  /* Start */
