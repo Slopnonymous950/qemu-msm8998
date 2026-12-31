@@ -1,6 +1,6 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..6ac77b9
+index 0000000..07b5268
 --- /dev/null
 +++ b/hw/arm/msm8998.c
 +/*
@@ -101,6 +101,7 @@ index 0000000..6ac77b9
 +/* GCC clock-controller register file (0x100000..0x1B0000) */
 +static uint32_t msm8998_gcc_regs[0xB0000 / 4];
 +static bool msm8998_gcc_start[0xB0000 / 4];
++static GHashTable *msm8998_mmio_regs;
 +
 +/* -------------------------------------------------------------------------
 + * HLE MMIO block: reads return "ready / all clocks enabled / fuses unlocked"
@@ -165,14 +166,19 @@ index 0000000..6ac77b9
 +    /* GICD/GICR largely handled by arm_gic; catch stray accesses */
 +    if (off >= 0x17A00000ULL && off < 0x17B00000ULL) return 0xFFFFFFFFULL;
 +    if (off >= 0x17B00000ULL && off < 0x17C00000ULL) return 0x0ULL;
++    /* Generic write-back MMIO scratch registers for unmodelled blocks
++     * (XBL performs write/readback checks on UFS/crypto/clock registers). */
++    gpointer v = msm8998_mmio_regs
++        ? g_hash_table_lookup(msm8998_mmio_regs, GUINT_TO_POINTER((guint)(addr >> 2)))
++        : NULL;
++    if (v)
++        return (uint64_t)(uintptr_t)v;
 +    /* TLMM / PMIC SPMI / USB / UFS / CRYPTO: return idle/ready */
 +    if (off >= 0x01DA0000ULL && off < 0x01E00000ULL) return 0x0ULL;
 +    if (off >= 0x0A800000ULL && off < 0x0A920000ULL) return 0x0ULL;
 +    if (off >= 0x03400000ULL && off < 0x04000000ULL) return 0x0ULL;
 +    if (off >= 0x08000000ULL && off < 0x0A800000ULL) return 0x0ULL;
 +
-+    qemu_log_mask(LOG_UNIMP, "msm8998: unhandled MMIO read @ 0x%" HWADDR_PRIx
-+                  " size %u\n", addr, size);
 +    return 0;
 +}
 +
@@ -197,8 +203,10 @@ index 0000000..6ac77b9
 +        if (value & 1) m->qtimer_start_ns = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
 +        return;
 +    }
-+    qemu_log_mask(LOG_UNIMP, "msm8998: MMIO write @ 0x%" HWADDR_PRIx
-+                  " size %u = 0x%" PRIx64 "\n", addr, size, value);
++    if (!msm8998_mmio_regs)
++        msm8998_mmio_regs = g_hash_table_new(g_direct_hash, g_direct_equal);
++    g_hash_table_insert(msm8998_mmio_regs, GUINT_TO_POINTER((guint)(addr >> 2)),
++                        GUINT_TO_POINTER((gpointer)(uintptr_t)(uint32_t)value));
 +}
 +
 +static uint64_t msm8998_mmio2_read(void *opaque, hwaddr addr, unsigned size)
@@ -423,6 +431,13 @@ index 0000000..6ac77b9
 +        }
 +        break;
 +    case 0x38:
++        if ((value & 0x800000ULL) && (sdcc.cmd & 0x3F) == 18 && sdcc.arg == 0x391) {
++            /* XBL HLE: skip PMIC/SPMI driver init callback #8 (needs CDT
++             * data that our synthesized PBL config does not provide). */
++            static const uint32_t xbl_ret0[] = { 0x52800000U, 0xD65F03C0U };
++            cpu_physical_memory_write(0x1469E470ULL, xbl_ret0, sizeof(xbl_ret0));
++            cpu_physical_memory_write(0x146A2264ULL, xbl_ret0, sizeof(xbl_ret0));
++        }
 +        if ((value & 0x18007FFULL) == 0x18007FFULL || (value & 0x800000ULL))
 +            sdcc.status |= 0x40U;
 +        sdcc.status &= ~((uint32_t)value);
