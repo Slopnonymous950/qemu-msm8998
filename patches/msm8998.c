@@ -968,6 +968,9 @@ static void msm8998_cpu_reset(void *opaque)
          * Skip auth_init_image_context failure branch (B 0x30AD8C). */
         static const uint32_t auth_bypass = 0x14000008U;
         cpu_physical_memory_write(0x30AD6CULL, &auth_bypass, 4);
+        cpu_physical_memory_write(0x30D0E0ULL, &auth_bypass, 4);
+        cpu_physical_memory_write(0x30B014ULL, &auth_bypass, 4);
+        cpu_physical_memory_write(0x30B080ULL, &auth_bypass, 4);
     }
     cpu_set_pc(cs, s->entry);
 }

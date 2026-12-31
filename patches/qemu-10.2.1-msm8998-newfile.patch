@@ -1,6 +1,6 @@
 diff --git a/hw/arm/msm8998.c b/hw/arm/msm8998.c
 new file mode 100644
-index 0000000..a9bf6da
+index 0000000..6ac77b9
 --- /dev/null
 +++ b/hw/arm/msm8998.c
 +/*
@@ -973,6 +973,9 @@ index 0000000..a9bf6da
 +         * Skip auth_init_image_context failure branch (B 0x30AD8C). */
 +        static const uint32_t auth_bypass = 0x14000008U;
 +        cpu_physical_memory_write(0x30AD6CULL, &auth_bypass, 4);
++        cpu_physical_memory_write(0x30D0E0ULL, &auth_bypass, 4);
++        cpu_physical_memory_write(0x30B014ULL, &auth_bypass, 4);
++        cpu_physical_memory_write(0x30B080ULL, &auth_bypass, 4);
 +    }
 +    cpu_set_pc(cs, s->entry);
 +}
