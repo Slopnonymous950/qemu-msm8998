@@ -1,6 +1,6 @@
 # qemu-msm8998
 
-QEMU 10.2.1 machine `msm8998` with an HLE PBL (Pre-Boot Loader) that loads a
+QEMU 10.2.1 machine `msm8998` with an HLE PBL (Primary Boot Loader) that loads a
 real Qualcomm MSM8998 / APQ8098 XBL ELF and hands off to a decrypted ABL
 LinuxLoader PE32, with cache-accurate DMA / `IC IALLU` behaviour for firmware
 research.
