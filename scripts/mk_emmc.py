@@ -40,7 +40,7 @@ def main():
         struct.pack_into("<I", hdr, 12, 92)
         struct.pack_into("<Q", hdr, 24, 1)            # current_lba
         struct.pack_into("<Q", hdr, 32, last_lba + 1) # backup_lba
-        struct.pack_into("<Q", hdr, 40, 2)            # first_usable_lba
+        struct.pack_into("<Q", hdr, 40, 4)            # first_usable_lba (must exceed entry_lba)
         struct.pack_into("<Q", hdr, 48, last_lba)     # last_usable_lba
         hdr[56:72] = bytes(range(0x10, 0x20))         # disk GUID
         struct.pack_into("<Q", hdr, 72, ENTRY_LBA)

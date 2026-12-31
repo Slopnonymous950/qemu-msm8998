@@ -1,8 +1,10 @@
 diff --git a/hw/arm/Kconfig b/hw/arm/Kconfig
-index 7877506..b29d810 100644
+index 518f20c..46c40bb 100644
 --- a/hw/arm/Kconfig
 +++ b/hw/arm/Kconfig
-@@ -693,3 +693,11 @@ config ARMSSE
+--- a/hw/arm/Kconfig
++++ b/hw/arm/Kconfig
+@@ -693,3 +693,11 @@
      select UNIMP
      select SSE_COUNTER
      select SSE_TIMER
@@ -15,10 +17,12 @@ index 7877506..b29d810 100644
 +    select PL011
 +    select UNIMP
 diff --git a/hw/arm/meson.build b/hw/arm/meson.build
-index aeaf654..3daa6e7 100644
+index 5716527..77bbe2e 100644
 --- a/hw/arm/meson.build
 +++ b/hw/arm/meson.build
-@@ -104,6 +104,8 @@ arm_common_ss.add(when: 'CONFIG_SX1', if_true: files('omap_sx1.c'))
+--- a/hw/arm/meson.build
++++ b/hw/arm/meson.build
+@@ -104,6 +104,8 @@
  arm_common_ss.add(when: 'CONFIG_VERSATILE', if_true: files('versatilepb.c'))
  arm_common_ss.add(when: 'CONFIG_VEXPRESS', if_true: files('vexpress.c'))
  
@@ -28,10 +32,12 @@ index aeaf654..3daa6e7 100644
  
  hw_arch += {'arm': arm_ss}
 diff --git a/target/arm/cpregs.h b/target/arm/cpregs.h
-index 48a406a..c16437c 100644
+index 89dcb3f..aabb79e 100644
 --- a/target/arm/cpregs.h
 +++ b/target/arm/cpregs.h
-@@ -55,6 +55,8 @@ enum {
+--- a/target/arm/cpregs.h
++++ b/target/arm/cpregs.h
+@@ -55,6 +55,8 @@
      ARM_CP_GCSPOPCX              = 0x000c,
      ARM_CP_GCSSS1                = 0x000d,
      ARM_CP_GCSSS2                = 0x000e,
@@ -41,19 +47,21 @@ index 48a406a..c16437c 100644
      /* Flag: reads produce resetvalue; writes ignored. */
      ARM_CP_CONST                 = 1 << 4,
 diff --git a/target/arm/helper.c b/target/arm/helper.c
-index 633d314..bde443a 100644
+index ce170f8..1ebce58 100644
 --- a/target/arm/helper.c
 +++ b/target/arm/helper.c
-@@ -39,6 +39,8 @@
+--- a/target/arm/helper.c
++++ b/target/arm/helper.c
+@@ -38,6 +38,8 @@
+ 
  #define HELPER_H "tcg/helper.h"
  #include "exec/helper-proto.h.inc"
++
++
  
-+
-+
  static void switch_mode(CPUARMState *env, int mode);
  
- int compare_u64(const void *a, const void *b)
-@@ -3569,7 +3571,7 @@ static const ARMCPRegInfo v8_cp_reginfo[] = {
+@@ -3569,7 +3571,7 @@
        .accessfn = access_ticab },
      { .name = "IC_IALLU", .state = ARM_CP_STATE_AA64,
        .opc0 = 1, .opc1 = 0, .crn = 7, .crm = 5, .opc2 = 0,
@@ -62,7 +70,7 @@ index 633d314..bde443a 100644
        .fgt = FGT_ICIALLU,
        .accessfn = access_tocu },
      { .name = "IC_IVAU", .state = ARM_CP_STATE_AA64,
-@@ -9221,10 +9223,23 @@ static bool syndrome_is_sync_extabt(uint32_t syndrome)
+@@ -9221,10 +9223,23 @@
  }
  
  /* Handle exception entry to a target EL which is using AArch64 */
@@ -87,7 +95,9 @@ index 633d314..bde443a 100644
      vaddr addr = env->cp15.vbar_el[new_el];
      uint64_t new_mode = aarch64_pstate_mode(new_el, true);
 diff --git a/target/arm/helper.h b/target/arm/helper.h
-index f340a49..669fde6 100644
+index c0e4b50..11fbc76 100644
+--- a/target/arm/helper.h
++++ b/target/arm/helper.h
 --- a/target/arm/helper.h
 +++ b/target/arm/helper.h
 @@ -9,3 +9,4 @@
@@ -96,10 +106,12 @@ index f340a49..669fde6 100644
  #include "tcg/helper-mve.h"
 +
 diff --git a/target/arm/internals.h b/target/arm/internals.h
-index 7567794..a322c56 100644
+index 55d7773..8a61df2 100644
 --- a/target/arm/internals.h
 +++ b/target/arm/internals.h
-@@ -677,6 +677,7 @@ bool arm_is_psci_call(ARMCPU *cpu, int excp_type);
+--- a/target/arm/internals.h
++++ b/target/arm/internals.h
+@@ -677,6 +677,7 @@
  #endif
  /* Actually handle a PSCI call */
  void arm_handle_psci_call(ARMCPU *cpu);
@@ -108,7 +120,9 @@ index 7567794..a322c56 100644
  /**
   * arm_clear_exclusive: clear the exclusive monitor
 diff --git a/target/arm/tcg/helper-a64.c b/target/arm/tcg/helper-a64.c
-index ba1d775..c4a9307 100644
+index 74409a6..aa64d48 100644
+--- a/target/arm/tcg/helper-a64.c
++++ b/target/arm/tcg/helper-a64.c
 --- a/target/arm/tcg/helper-a64.c
 +++ b/target/arm/tcg/helper-a64.c
 @@ -22,6 +22,7 @@
@@ -119,25 +133,39 @@ index ba1d775..c4a9307 100644
  #include "qemu/host-utils.h"
  #include "qemu/log.h"
  #include "qemu/main-loop.h"
-@@ -781,6 +782,13 @@ illegal_return:
+@@ -780,6 +781,25 @@
+                   "resuming execution at 0x%" PRIx64 "\n", cur_el, env->pc);
  }
  #endif /* !CONFIG_USER_ONLY */
- 
++
++/* MSM8998 cache-accuracy HLE: IC IALLU invalidates cached TCG TBs so code
++ * written by USB DMA (which does NOT invalidate TBs) becomes visible. */
 +/* MSM8998 cache-accuracy HLE: IC IALLU invalidates cached TCG TBs so code
 + * written by USB DMA (which does NOT invalidate TBs) becomes visible. */
 +void HELPER(msm_ic_iallu)(CPUARMState *env)
 +{
-+    tb_invalidate_phys_range(env_cpu(env), 0, 0xffffffffffffffffULL);
++    /* Invalidate populated executable physical ranges, excluding the
++     * BootROM page executing this instruction to avoid self-invalidation. */
++    static const struct { tb_page_addr_t lo, hi; } ranges[] = {
++        { 0x00000000ULL, 0x00300000ULL },
++        { 0x0032A000ULL, 0x00400000ULL },
++        { 0x14000000ULL, 0x14800000ULL },  /* OCIMEM / XBL */
++        { 0x80000000ULL, 0xC0000000ULL },  /* DDR / ABL */
++    };
++    CPUState *cpu = env_cpu(env);
++    for (size_t i = 0; i < ARRAY_SIZE(ranges); i++)
++        tb_invalidate_phys_range(cpu, ranges[i].lo, ranges[i].hi);
 +}
-+
+ 
  void HELPER(dc_zva)(CPUARMState *env, uint64_t vaddr_in)
  {
-     uintptr_t ra = GETPC();
 diff --git a/target/arm/tcg/helper-a64.h b/target/arm/tcg/helper-a64.h
-index b6008b5..5c4a32c 100644
+index b422143..7c34761 100644
 --- a/target/arm/tcg/helper-a64.h
 +++ b/target/arm/tcg/helper-a64.h
-@@ -81,6 +81,7 @@ DEF_HELPER_3(vfp_ah_maxs, f32, f32, f32, fpst)
+--- a/target/arm/tcg/helper-a64.h
++++ b/target/arm/tcg/helper-a64.h
+@@ -81,6 +81,7 @@
  DEF_HELPER_3(vfp_ah_maxd, f64, f64, f64, fpst)
  
  DEF_HELPER_FLAGS_2(dc_zva, TCG_CALL_NO_WG, void, env, i64)
@@ -146,15 +174,19 @@ index b6008b5..5c4a32c 100644
  DEF_HELPER_FLAGS_3(pacia, TCG_CALL_NO_WG, i64, env, i64, i64)
  DEF_HELPER_FLAGS_3(pacib, TCG_CALL_NO_WG, i64, env, i64, i64)
 diff --git a/target/arm/tcg/translate-a64.c b/target/arm/tcg/translate-a64.c
-index cde22a5..7996d74 100644
+index f4c0e36..4afaf25 100644
 --- a/target/arm/tcg/translate-a64.c
 +++ b/target/arm/tcg/translate-a64.c
-@@ -2964,6 +2964,10 @@ static void handle_sys(DisasContext *s, bool isread,
+--- a/target/arm/tcg/translate-a64.c
++++ b/target/arm/tcg/translate-a64.c
+@@ -2964,6 +2964,12 @@
      }
  
      /* Handle special cases first */
 +    if (ri->type & ARM_CP_MSM_ICIALLU) {
 +        gen_helper_msm_ic_iallu(tcg_env);
++        gen_a64_update_pc(s, 4);
++        tcg_gen_exit_tb(NULL, 0);
 +        return;
 +    }
      switch (ri->type & ARM_CP_SPECIAL_MASK) {
